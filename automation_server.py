@@ -9,6 +9,8 @@ from uuid import uuid4
 
 from fastapi import FastAPI, Header, HTTPException
 
+from mail_agent import acknowledge_event, pending_events
+
 
 BASE_DIR = Path(__file__).resolve().parent
 AUTOMATION_SCRIPT = BASE_DIR / "barco_open_chrome.py"
@@ -109,6 +111,19 @@ def get_status(x_api_key: str = Header(default="")):
     require_api_token(x_api_key)
     with state_lock:
         return dict(state)
+
+
+@app.get("/mail/events")
+def get_mail_events(x_api_key: str = Header(default="")):
+    require_api_token(x_api_key)
+    return {"events": pending_events()}
+
+
+@app.post("/mail/events/{event_id}/ack")
+def ack_mail_event(event_id: int, x_api_key: str = Header(default="")):
+    require_api_token(x_api_key)
+    acknowledge_event(event_id)
+    return {"status": "ok"}
 
 
 @app.post("/run-schedule", status_code=202)

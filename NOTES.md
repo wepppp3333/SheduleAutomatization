@@ -1,3 +1,19 @@
+## 2026-10-21 — Mail delivery agent pilot (Lukoyanov)
+
+### Done
+- Implemented independent hourly IMAP agent, default report mode; `--apply` enables qBittorrent 4.6.x downloads, KDM extraction and oldest-completed cleanup inside D:\films with 100 GiB reserve.
+- Added Windows setup/launchers, SQLite dedup/retries/notification outbox and authenticated API event delivery to the central Telegram bot; mail polling is configured for Lukoyanov.
+- Tested supplied 8 EML: 3 unique torrents, 4 KDMs, 1 manual-link alert; repeat run emits no new events. Real Yandex login/read-only INBOX and three provider-auth headers validated.
+- Private EML samples, local agent config, credentials and runtime artifacts are ignored by Git. Setup/limits are in docs/MAIL_AGENT.md.
+
+### Next Steps
+- On Lukoyanov: update repo/dependencies, run Configure Mail Agent.cmd, install 7-Zip if needed, then Start Mail Agent Report.cmd; review before Live mode.
+- Restart the updated Windows API and Mac bot for notification polling. Real Windows qBittorrent/disk operations and RAR/7z CLI remain to be tested in the pilot.
+
+### Gotchas
+- This mail agent has no autostart yet and runs separately from the Barco API. Mail notifications queue while the Mac bot is offline.
+- Report/apply history are separate; first apply scans recent 7-day mail too. Keep-tag torrents are protected; the agent does not understand OV/VF dependencies.
+
 ## 2026-09-30 — Multi-cinema remote automation
 
 ### Done

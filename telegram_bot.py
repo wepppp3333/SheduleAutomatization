@@ -1,3 +1,5 @@
+import asyncio
+from contextlib import suppress
 import json
 import logging
 import os
@@ -320,6 +322,43 @@ async def button(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await query.edit_message_text(f"Не удалось выполнить команду: {error}")
 
 
+async def poll_mail_events(application):
+    async with httpx.AsyncClient(timeout=10, trust_env=False) as client:
+        while True:
+            for cinema_key, configured in CINEMAS.items():
+                if not configured.get("mail_events_enabled", False) or not ALLOWED_USER_IDS:
+                    continue
+                try:
+                    cinema, token = get_cinema_credentials(cinema_key)
+                    base = cinema["api_url"].rstrip("/")
+                    headers = {"X-API-Key": token}
+                    response = await client.get(base + "/mail/events", headers=headers)
+                    response.raise_for_status()
+                    for event in response.json()["events"]:
+                        for user_id in sorted(ALLOWED_USER_IDS):
+                            await application.bot.send_message(
+                                user_id, f"Почта — {cinema['label']}\n{event['text']}"[:4000]
+                            )
+                        ack = await client.post(base + f"/mail/events/{int(event['id'])}/ack", headers=headers)
+                        ack.raise_for_status()
+                except Exception as error:
+                    # Raw HTTP/Telegram exceptions may include tokens in URLs.
+                    logger.warning("Mail events unavailable for %s (%s)", cinema_key, type(error).__name__)
+            await asyncio.sleep(60)
+
+
+async def start_mail_polling(application):
+    application.bot_data["mail_event_task"] = asyncio.create_task(poll_mail_events(application))
+
+
+async def stop_mail_polling(application):
+    task = application.bot_data.get("mail_event_task")
+    if task:
+        task.cancel()
+        with suppress(asyncio.CancelledError):
+            await task
+
+
 def main():
     if not BOT_TOKEN:
         raise RuntimeError("TELEGRAM_BOT_TOKEN is not configured")
@@ -328,7 +367,8 @@ def main():
             "TELEGRAM_ALLOWED_USER_IDS is empty; only /whoami can be used"
         )
 
-    application = Application.builder().token(BOT_TOKEN).build()
+    application = (Application.builder().token(BOT_TOKEN)
+                   .post_init(start_mail_polling).post_stop(stop_mail_polling).build())
     application.add_handler(CommandHandler("start", start))
     application.add_handler(CommandHandler("whoami", whoami))
     application.add_handler(CallbackQueryHandler(button))

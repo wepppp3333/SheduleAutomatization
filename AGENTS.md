@@ -11,6 +11,10 @@ Automation script that reads a cinema schedule from Excel and enters shows into 
 - `Start Barco API.cmd` -> Windows double-click launcher for the local API; `start_automation_server.ps1` loads user-scoped tokens and checks port 8080.
 - `Install Barco API Autostart.cmd` and `install_automation_autostart.ps1` -> create a per-user Windows Startup shortcut to the project-relative API launcher.
 - `telegram_bot.py` -> allowlisted Telegram control panel for starting and checking cinema automation jobs.
+- `mail_agent.py`, `mail_content.py` -> independent IMAP/qBittorrent/KDM agent; report mode by default, `--apply` enables D: downloads, extraction and oldest-completed cleanup with a 100 GiB reserve.
+- `mail_agent_config.example.json` -> non-secret Lukoyanov pilot template; copy to ignored `mail_agent_config.json` on the workstation.
+- `Configure Mail Agent.cmd`, `configure_mail_agent.ps1` -> interactive Windows setup for mail and qBittorrent credentials in user environment variables.
+- `Start Mail Agent Report.cmd`, `Start Mail Agent Live.cmd`, `start_mail_agent.ps1` -> Windows launchers for hourly report/live processing.
 - `cinemas.json` -> non-secret cinema labels, Tailscale API URLs, and names of token environment variables.
 - `start_telegram_bot.ps1` -> validates required environment variables and starts the Telegram bot.
 - `Запустить Barco Bot.command` -> macOS double-click launcher for the local Telegram bot; avoids duplicate processes and loads `.env`.
@@ -54,7 +58,8 @@ Check syntax without running browser automation:
 py -m py_compile barco_open_chrome.py barco_player_control.py automation_server.py telegram_bot.py
 ```
 
-There is currently no automated test, build, migration, or deployment command.
+Mail agent checks (offline, no real downloads/deletions): `py -m unittest discover -s tests -v`.
+There is currently no automated deployment command.
 
 Start the Tailscale-only API handler after setting `BARCO_API_TOKEN`:
 
@@ -82,6 +87,9 @@ set -a; source .env; set +a
 - Do not assume `.click()` returns an element; Selenium `.click()` returns `None`.
 - `div` and `span` values are read through `.text` or `get_attribute(...)`, not `.value`.
 - Logs must remain enabled; failures are diagnosed from `automation_artifacts/barco_automation.log` on the remote workstation.
+- Mail logs and SQLite outbox are under `automation_artifacts/mail_agent/`; authenticated `/mail/events` and `/mail/events/{id}/ack` deliver notifications through the central bot. The bot must be running for delivery; the agent retains events while it is offline.
+- Email samples in `docs/fileemail/` and `mail_agent_config.json` are ignored. Do not commit email attachments, KDM keys, credentials or private tracker URLs.
+- Mail cleanup includes manually added completed torrents only when all their files are inside `D:\films`; shared files and `keep` tags exclude torrents from cleanup. RAR/7z reading requires local 7-Zip.
 - Player/Control buttons are toggles. Never click lamp, dowser, or Scheduler blindly; read `g_MainStatusModel`, issue only the necessary transition, and wait for the confirmed target state.
 - The safe shutdown flow must end with `playerMode == 1`, `isProjectorLampOn == false`, and `isProjectorDowserClosed == true`.
 - The disable-projector flow does not send Stop and must end with Scheduler disabled, lamp off, and dowser closed.
@@ -95,6 +103,7 @@ set -a; source .env; set +a
 # Docs Links
 
 - Operator startup, updates, networking, and troubleshooting: [docs/OPERATIONS.md](docs/OPERATIONS.md)
+- Mail delivery agent setup and rollout: [docs/MAIL_AGENT.md](docs/MAIL_AGENT.md)
 
 - Architecture and runtime flow: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 

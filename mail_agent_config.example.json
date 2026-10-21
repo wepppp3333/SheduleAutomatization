@@ -1,0 +1,20 @@
+{
+  "cinema": "Лукоянов",
+  "imap_host": "imap.yandex.ru",
+  "imap_port": 993,
+  "imap_folder": "INBOX",
+  "imap_username_env": "LUKOYANOV_IMAP_USERNAME",
+  "imap_password_env": "LUKOYANOV_IMAP_PASSWORD",
+  "qbit_url": "http://127.0.0.1:8081",
+  "qbit_username_env": "LUKOYANOV_QBITTORRENT_USERNAME",
+  "qbit_password_env": "LUKOYANOV_QBITTORRENT_PASSWORD",
+  "films_dir": "D:\\films",
+  "keys_dir": "D:\\keys",
+  "reserve_gib": 100,
+  "interval_seconds": 3600,
+  "lookback_days": 7,
+  "allowed_senders": ["kdm@kinoplaneta.ru"],
+  "require_mail_auth": true,
+  "trusted_authserv_pattern": "^mail-nwsmtp-mxfront-[a-z0-9-]+$",
+  "seven_zip": "C:\\Program Files\\7-Zip\\7z.exe"
+}

@@ -4,3 +4,5 @@ __pycache__/
 .env
 .venv/
 automation_artifacts/
+mail_agent_config.json
+docs/fileemail/
