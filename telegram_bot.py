@@ -1,5 +1,6 @@
 import asyncio
 from contextlib import suppress
+from datetime import datetime, timezone
 import json
 import logging
 import os
@@ -322,6 +323,92 @@ async def button(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await query.edit_message_text(f"Не удалось выполнить команду: {error}")
 
 
+def mail_digest(label, events):
+    sections = {
+        "Дополнительные материалы — проверьте вручную": [],
+        "Ошибки и отложенная обработка": [],
+        "Ключи KDM": [],
+        "Фильмы": [],
+        "Очистка диска": [],
+        "Другие события": [],
+    }
+    seen = set()
+    for event in events:
+        text = event["text"]
+        prefix = label + ": "
+        if text.startswith(prefix):
+            text = text[len(prefix):]
+        if text in seen:
+            continue
+        seen.add(text)
+        lowered = text.lower()
+        if "есть ссылки на дополнительные материалы" in lowered:
+            category = "Дополнительные материалы — проверьте вручную"
+        elif any(word in lowered for word in ("ошибка", "не обработано", "отложена", "недоступен")):
+            category = "Ошибки и отложенная обработка"
+        elif "kdm:" in lowered:
+            category = "Ключи KDM"
+        elif lowered.startswith("очистка:"):
+            category = "Очистка диска"
+        elif any(word in lowered for word in ("торрент", "загрузка", "загрузки", "qbittorrent")):
+            category = "Фильмы"
+        else:
+            category = "Другие события"
+        sections[category].append(text)
+    lines = [f"Почта — {label}", f"Сводка: {len(seen)} событий"]
+    for title, items in sections.items():
+        if items:
+            lines.extend(["", f"{title} ({len(items)}):"])
+            lines.extend("• " + item for item in items)
+    return "\n".join(lines), len(sections["Дополнительные материалы — проверьте вручную"])
+
+
+def mail_events_settling(events, now=None):
+    """Wait briefly for adjacent events from the same mail scan before sending its digest."""
+    timestamps = []
+    for event in events:
+        try:
+            stamp = datetime.fromisoformat(event["created_at"].replace("Z", "+00:00"))
+            if stamp.tzinfo is not None:
+                timestamps.append(stamp)
+        except (KeyError, TypeError, ValueError):
+            pass
+    if not timestamps:
+        return False
+    age = ((now or datetime.now(timezone.utc)) - max(timestamps)).total_seconds()
+    return 0 <= age < 30
+
+
+def split_mail_digest(text, limit=3900):
+    """Keep complete lines when possible and respect Telegram's UTF-16 text limit."""
+    parts = []
+    while text:
+        used = 0
+        end = 0
+        for character in text:
+            units = 2 if ord(character) > 0xFFFF else 1
+            if used + units > limit:
+                break
+            used += units
+            end += 1
+        if end < len(text):
+            line_break = text.rfind("\n", 0, end)
+            if line_break > 0:
+                end = line_break + 1
+        parts.append(text[:end])
+        text = text[end:]
+    return parts
+
+
+async def deliver_mail_digest(application, label, events):
+    text, _ = mail_digest(label, events)
+    parts = split_mail_digest(text)
+    for user_id in sorted(ALLOWED_USER_IDS):
+        for index, part in enumerate(parts, 1):
+            prefix = f"Часть {index}/{len(parts)}\n" if len(parts) > 1 else ""
+            await application.bot.send_message(user_id, prefix + part)
+
+
 async def poll_mail_events(application):
     async with httpx.AsyncClient(timeout=10, trust_env=False) as client:
         while True:
@@ -334,11 +421,11 @@ async def poll_mail_events(application):
                     headers = {"X-API-Key": token}
                     response = await client.get(base + "/mail/events", headers=headers)
                     response.raise_for_status()
-                    for event in response.json()["events"]:
-                        for user_id in sorted(ALLOWED_USER_IDS):
-                            await application.bot.send_message(
-                                user_id, f"Почта — {cinema['label']}\n{event['text']}"[:4000]
-                            )
+                    events = response.json()["events"]
+                    if not events or mail_events_settling(events):
+                        continue
+                    await deliver_mail_digest(application, cinema["label"], events)
+                    for event in events:
                         ack = await client.post(base + f"/mail/events/{int(event['id'])}/ack", headers=headers)
                         ack.raise_for_status()
                 except Exception as error:
