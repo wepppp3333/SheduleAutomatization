@@ -232,7 +232,7 @@ window.scrollTo(0, 0);
 def normalize_title(text):
     if text is None:
         return ""
-    t = text.lower()
+    t = text.lower().replace("ё", "е")
     t = re.sub(r"[^a-zа-я0-9\s]+", " ", t, flags=re.IGNORECASE)
     t = re.sub(r"\s+", " ", t).strip()
     return t
@@ -640,6 +640,7 @@ def choose_show_in_popover(driver, wait, title):
         )
     ).click()
     print(f"Выбран фильм '{selected_title}' (совпадение {score:.2f})")
+    return selected_title
 
 
 def find_visible_element(driver, by, value):
@@ -774,16 +775,17 @@ def schedule_show(driver, wait, day_index, show):
         return
 
     existing_row_ids = {
-        row.id for row in get_matching_show_rows(driver, day_index, title)
+        row.id
+        for row in get_day_view(driver, day_index).find_elements(By.CLASS_NAME, "rowItem")
     }
 
     click_free_hour_line(driver, day_index)
-    choose_show_in_popover(driver, wait, title)
+    selected_title = choose_show_in_popover(driver, wait, title)
 
     row = wait_for_new_show_row(
         driver,
         day_index,
-        title,
+        selected_title,
         existing_row_ids,
     )
     print(
@@ -792,7 +794,7 @@ def schedule_show(driver, wait, day_index, show):
     modal = open_move_dialog(driver, wait, day_index, row)
     set_modal_datetime(driver, wait, modal, show["date"], hour, minute)
 
-    wait.until(lambda d: show_exists(d, day_index, title, hour, minute))
+    wait.until(lambda d: show_exists(d, day_index, selected_title, hour, minute))
     print(f"Фильм '{title}' установлен на {show['date']} {expected_time}")
 
 
