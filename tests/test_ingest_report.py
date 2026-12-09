@@ -7,6 +7,7 @@ import tempfile
 import json
 import unittest
 from unittest.mock import Mock, patch
+from selenium.common.exceptions import ElementNotInteractableException
 from fastapi.testclient import TestClient
 import automation_server as api
 
@@ -28,6 +29,24 @@ def snapshot(state=None):
 
 
 class QueueTests(unittest.TestCase):
+    def test_non_interactable_navigation_uses_restricted_dom_click(self):
+        driver, link = Mock(), Mock()
+        link.click.side_effect = ElementNotInteractableException()
+        driver.execute_script.return_value = True
+        IngestInspector(driver).click_queue_navigation(link)
+        script, target = driver.execute_script.call_args.args
+        self.assertIs(target, link)
+        self.assertIn("link.tagName !== 'A'", script)
+        self.assertIn("href === '#tabs-ingestview'", script)
+        self.assertIn('return false', script)
+
+    def test_dom_navigation_rejection_fails_closed(self):
+        driver, link = Mock(), Mock()
+        link.click.side_effect = ElementNotInteractableException()
+        driver.execute_script.return_value = False
+        with self.assertRaises(IngestUnavailable):
+            IngestInspector(driver).click_queue_navigation(link)
+
     def test_dashboard_redirect_recovered_by_ingest_navigation_only(self):
         driver = Mock()
         link, container = Mock(), Mock()

@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
 from selenium.webdriver.support.ui import WebDriverWait
 from selenium.webdriver.support.ui import Select
 from selenium.webdriver.common.by import By
+from selenium.common.exceptions import ElementNotInteractableException
 
 from barco_player_control import build_driver, login, DEFAULT_BARCO_URL
 
@@ -95,6 +96,22 @@ class IngestInspector:
     def __init__(self, driver):
         self.driver = driver
 
+    def click_queue_navigation(self, element):
+        try:
+            element.click()
+        except ElementNotInteractableException:
+            # Only these two read-only navigation targets may bypass hit testing.
+            clicked = self.driver.execute_script('''
+const link = arguments[0];
+const href = link.getAttribute('href') || '';
+if (link.tagName !== 'A' ||
+    !(href === '#tabs-ingestview' || /#sms\\/ingest$/.test(href))) return false;
+link.click();
+return true;
+''', element)
+            if clicked is not True:
+                raise IngestUnavailable('Не удалось нажать ссылку навигации Ingest') from None
+
     def snapshot(self):
         # Return only allowlisted UI fields; data-json can contain FTP credentials.
         try:
@@ -176,7 +193,7 @@ return {counts, state_names: stateNames, jobs, loading, counters_verified: count
                     selected_tab = False
                     for tab in tabs:
                         if tab.is_displayed() and tab.is_enabled():
-                            tab.click()
+                            self.click_queue_navigation(tab)
                             selected_tab = True
                             break
                     if not selected_tab:
@@ -186,7 +203,7 @@ return {counts, state_names: stateNames, jobs, loading, counters_verified: count
                             By.CSS_SELECTOR, "a[href$='#sms/ingest']")
                         for link in links:
                             if link.is_displayed() and link.is_enabled():
-                                link.click()
+                                self.click_queue_navigation(link)
                                 stable['reason'] = 'Нажат пункт меню Ingest; ожидается очередь'
                                 break
                     stable['signature'] = None
