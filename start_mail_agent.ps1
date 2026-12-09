@@ -6,8 +6,10 @@ if (-not (Test-Path $configPath)) {
     throw "Copy mail_agent_config.example.json to mail_agent_config.json and configure it first."
 }
 $config = Get-Content $configPath -Raw -Encoding UTF8 | ConvertFrom-Json
-foreach ($field in @("imap_username_env", "imap_password_env", "qbit_username_env", "qbit_password_env")) {
-    $name = $config.$field
+$credentialNames = @($config.imap_username_env, $config.imap_password_env,
+    $config.qbit_username_env, $config.qbit_password_env,
+    "BARCO_USERNAME", "BARCO_PASSWORD", "BARCO_URL")
+foreach ($name in $credentialNames) {
     if (-not $name -or $name -notmatch '^[A-Z][A-Z0-9_]+$') {
         throw "Invalid credential environment variable name in mail agent config."
     }

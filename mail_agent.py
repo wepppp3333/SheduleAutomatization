@@ -22,6 +22,7 @@ from urllib.parse import urlsplit
 import httpx
 
 from mail_content import MAX_ATTACHMENT, archive_kdms, safe_parts, torrent_metadata
+from barco_ingest import open_ingest
 
 BASE_DIR = Path(__file__).resolve().parent
 ARTIFACTS = BASE_DIR / 'automation_artifacts' / 'mail_agent'
@@ -205,8 +206,7 @@ def torrent_paths(qbit, torrent):
 def is_complete(torrent):
     return (torrent.get('progress') == 1 and torrent.get('amount_left') == 0
             and torrent.get('completion_on', 0) > 0
-            and torrent.get('state') not in ('moving', 'checkingUP', 'checkingDL', 'allocating',
-                                             'error', 'missingFiles', 'unknown'))
+            and torrent.get('state') in ('uploading', 'stalledUP', 'pausedUP', 'queuedUP', 'forcedUP'))
 
 
 def cleanup_candidates(qbit, torrents, films):
@@ -248,7 +248,7 @@ def required_space(torrents, films, size, reserve):
     return reserve + size + outstanding
 
 
-def ensure_space(qbit, films, size, reserve, apply, store, key):
+def ensure_space(qbit, films, size, reserve, apply, store, key, mutation_guard=None):
     torrents = qbit.all()
     required = required_space(torrents, films, size, reserve)
     usage = shutil.disk_usage(films)
@@ -274,6 +274,8 @@ def ensure_space(qbit, films, size, reserve, apply, store, key):
         safe = cleanup_candidates(qbit, current, films)
         if not safe or safe[0]['hash'] != candidate['hash']:
             raise ValueError('Torrent state changed during cleanup; retry next cycle')
+        if mutation_guard is not None:
+            mutation_guard()
         logger.warning('DELETE WITH FILES: hash=%s name=%s', candidate['hash'], candidate['name'])
         qbit.delete(candidate['hash'])
         # qBittorrent deletes asynchronously. Do not continue to another deletion until confirmed.
@@ -386,12 +388,17 @@ class Agent:
                     self.emit(digest, f"Уже есть в qBittorrent: {metadata['name']}")
                 else:
                     films = Path(self.config['films_dir'])
-                    if not ensure_space(self.qbit, films, metadata['size'], self.config['reserve_gib']*GIB,
-                                        True, self.store, digest):
-                        self.emit('space-blocked:' + digest, f"Загрузка отложена: недостаточно места для {metadata['name']}")
-                        raise ValueError('Not enough disk space; attachment will be retried')
-                    destination = films / (metadata['name'][:60] + '_' + metadata['infohash'][:12])
-                    self.qbit.add('delivery.torrent', data, destination)
+                    # The report on disk is informational, never a download permit.
+                    # Hold the same workstation lock future import workers must use.
+                    with instance_lock(ARTIFACTS.parent / 'transfer.lock'), open_ingest(self.config) as ingest:
+                        ingest.require_idle()
+                        if not ensure_space(self.qbit, films, metadata['size'], self.config['reserve_gib']*GIB,
+                                            True, self.store, digest, mutation_guard=ingest.require_idle):
+                            self.emit('space-blocked:' + digest, f"Загрузка отложена: недостаточно места для {metadata['name']}")
+                            raise ValueError('Not enough disk space; attachment will be retried')
+                        ingest.require_idle()
+                        destination = films / (metadata['name'][:60] + '_' + metadata['infohash'][:12])
+                        self.qbit.add('delivery.torrent', data, destination)
                     deadline = time.monotonic() + 20
                     while not any(t['hash'].lower() == metadata['infohash'] for t in self.qbit.all()):
                         if time.monotonic() >= deadline:

@@ -281,6 +281,23 @@ def get_mail_events(x_api_key: str = Header(default="")):
     return {"events": pending_events()}
 
 
+@app.get("/ingest/report")
+def get_ingest_report(x_api_key: str = Header(default="")):
+    require_api_token(x_api_key)
+    # Cached report only. This endpoint must never open Chrome or start a job.
+    from ingest_report import report_text
+    path = BASE_DIR / "automation_artifacts" / "ingest_report" / "report.json"
+    if not path.exists():
+        raise HTTPException(status_code=404, detail="Run Start Ingest Report.cmd on this workstation first")
+    try:
+        report = json.loads(path.read_text(encoding="utf-8"))
+        if report.get("mode") != "report-only":
+            raise ValueError("Invalid report mode")
+        return {"created_at": report["created_at"], "text": report_text(report)}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        raise HTTPException(status_code=503, detail="Cached Ingest report is invalid")
+
+
 @app.post("/mail/events/{event_id}/ack")
 def ack_mail_event(event_id: int, x_api_key: str = Header(default="")):
     require_api_token(x_api_key)

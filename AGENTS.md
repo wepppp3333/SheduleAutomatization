@@ -14,6 +14,8 @@ Automation script that reads a cinema schedule from Excel and enters shows into 
 - `telegram_bot.py` -> allowlisted Telegram control panel for starting and checking cinema automation jobs.
 - `availability_monitor.py`, `availability_config.json` -> central read-only availability checks in the bot, debounce, durable per-recipient notification outbox. Remote authenticated `GET /monitor` probes the projector TCP port from the cinema PC; no playback commands.
 - `mail_agent.py`, `mail_content.py` -> independent IMAP/qBittorrent/KDM agent; report mode by default, `--apply` enables D: downloads, extraction and oldest-completed cleanup with a 100 GiB reserve.
+- `barco_ingest.py`, `ingest_report.py` -> queue/torrent/DCP report with opt-in Storage scanning by per-workstation `storage_source_label` (FTP NEW PC or FTP PC). No import or player commands. Scan only when queue and torrents are idle; live mail downloads/cleanup require fresh idle checks. Unknown/busy queues fail closed.
+- `ingest_report_config.example.json`, `start_ingest_report.ps1`, `Start Ingest Report.cmd` -> separate qBittorrent/Barco report pilot (no IMAP credentials needed); copy to ignored `ingest_report_config.json` on workstation.
 - `mail_agent_config.example.json` -> non-secret Lukoyanov pilot template; copy to ignored `mail_agent_config.json` on the workstation.
 - `Configure Mail Agent.cmd`, `configure_mail_agent.ps1` -> interactive Windows setup for mail and qBittorrent credentials in user environment variables.
 - `Start Mail Agent Report.cmd`, `Start Mail Agent Live.cmd`, `start_mail_agent.ps1` -> Windows launchers for hourly report/live processing.
@@ -29,6 +31,8 @@ Automation script that reads a cinema schedule from Excel and enters shows into 
 - `automation_artifacts/scheduler_timer.json` and `scheduler_timer.log` -> remote API delayed-resume state and history; pending timers are interrupted, never replayed after restart. New jobs cancel pending resume.
 - `automation_artifacts/player_status.json` -> last confirmed hardware snapshot with observation time, not live status.
 - `automation_artifacts/availability_state.json` and `availability_monitor.log` -> persisted monitoring state/outbox and transition history; bot `/availability` shows cached results. Mac must stay awake; a stopped bot cannot report its own outage.
+- `automation_artifacts/ingest_report/` -> report JSON/text, rotating log and notification fingerprint. Authenticated `GET /ingest/report` only reads this cache; bot shows observation time, never treats it as live permission.
+- `automation_artifacts/transfer.lock` -> workstation lock around automatic torrent addition/cleanup; future import executor must share it. Does not lock manual Barco/qBittorrent actions or pause existing torrents.
 - `automation_artifacts/schedule.json` -> normalized schedule generated from the Excel input on every run.
 - `automation_artifacts/screenshots/` -> screenshots captured by selected failure handlers.
 - `drivers/chromedriver-win64/chromedriver.exe` -> bundled Windows ChromeDriver 153 used before Selenium Manager.
@@ -95,6 +99,7 @@ set -a; source .env; set +a
 - Mail logs and SQLite outbox are under `automation_artifacts/mail_agent/`; authenticated `/mail/events` and `/mail/events/{id}/ack` deliver notifications through the central bot. The bot must be running for delivery; the agent retains events while it is offline.
 - Email samples in `docs/fileemail/` and `mail_agent_config.json` are ignored. Do not commit email attachments, KDM keys, credentials or private tracker URLs.
 - Mail cleanup includes manually added completed torrents only when all their files are inside `D:\films`; shared files and `keep` tags exclude torrents from cleanup. RAR/7z reading requires local 7-Zip.
+- Ingest report pilot uses qBittorrent 4.6.x and observed Barco DOM queue counters; fully empty/partial UI queues are not accepted as idle permits. `ready_for_scan` is only local readiness, not proof of Storage visibility, server space or Content presence. Real Windows pilot validation remains necessary.
 - Player/Control buttons are toggles. Never click lamp, dowser, or Scheduler blindly; read `g_MainStatusModel`, issue only the necessary transition, and wait for the confirmed target state.
 - The safe shutdown flow must end with `playerMode == 1`, `isProjectorLampOn == false`, and `isProjectorDowserClosed == true`.
 - The disable-projector flow does not send Stop and must end with Scheduler disabled, lamp off, and dowser closed.
@@ -109,6 +114,7 @@ set -a; source .env; set +a
 
 - Operator startup, updates, networking, and troubleshooting: [docs/OPERATIONS.md](docs/OPERATIONS.md)
 - Mail delivery agent setup and rollout: [docs/MAIL_AGENT.md](docs/MAIL_AGENT.md)
+- Read-only torrent/Ingest pilot and download interlock: [docs/INGEST_REPORT.md](docs/INGEST_REPORT.md)
 
 - Architecture and runtime flow: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 

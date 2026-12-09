@@ -1,0 +1,282 @@
+"""Barco queue inspection and explicitly enabled Storage scans; never imports."""
+from contextlib import contextmanager
+from datetime import datetime, timezone
+import os
+import time
+from urllib.parse import urlsplit
+
+from selenium.webdriver.support.ui import WebDriverWait
+from selenium.webdriver.support.ui import Select
+from selenium.webdriver.common.by import By
+
+from barco_player_control import build_driver, login, DEFAULT_BARCO_URL
+
+
+COUNTERS = ('pending', 'running', 'completed', 'failed', 'canceled', 'blocked')
+BUSY = ('pending', 'running', 'blocked')
+
+
+class IngestUnavailable(ValueError):
+    pass
+
+
+class IngestBusy(IngestUnavailable):
+    pass
+
+
+def projector_url(config):
+    value = os.getenv(config.get('projector_url_env', 'BARCO_URL')) or config.get(
+        'projector_url', DEFAULT_BARCO_URL)
+    parsed = urlsplit(value)
+    if (parsed.scheme not in ('http', 'https') or not parsed.hostname
+            or parsed.username or parsed.password or parsed.query or parsed.fragment):
+        raise IngestUnavailable('Некорректный адрес Barco; скачивание отложено')
+    return value.rstrip('/')
+
+
+def validate_snapshot(snapshot):
+    if not isinstance(snapshot, dict) or type(snapshot.get('loading')) is not bool:
+        raise IngestUnavailable('Неизвестное состояние Ingest; скачивание отложено')
+    if snapshot['loading']:
+        raise IngestUnavailable('Ingest ещё загружается; скачивание отложено')
+    counts = snapshot.get('counts', {})
+    state_names = snapshot.get('state_names', {})
+    jobs = snapshot.get('jobs')
+    if (not isinstance(counts, dict) or not isinstance(state_names, dict)
+            or any(not isinstance(value, str) for value in state_names.values())
+            or set(counts) != set(COUNTERS) or set(state_names.values()) != set(COUNTERS)
+            or any(type(value) is not int or value < 0 for value in counts.values())
+            or not isinstance(jobs, list) or len(jobs) != sum(counts.values())):
+        raise IngestUnavailable('Неполная очередь Ingest; скачивание отложено')
+    actual = dict.fromkeys(COUNTERS, 0)
+    ids = set()
+    for job in jobs:
+        if (not isinstance(job, dict) or not isinstance(job.get('job_id'), str)
+                or not job['job_id'] or job['job_id'] in ids
+                or job.get('state') not in COUNTERS):
+            raise IngestUnavailable('Неизвестная задача Ingest; скачивание отложено')
+        ids.add(job['job_id'])
+        actual[job['state']] += 1
+    if actual != counts:
+        raise IngestUnavailable('Счётчики и задачи Ingest не совпадают; скачивание отложено')
+    return snapshot
+
+
+def require_idle(snapshot):
+    validate_snapshot(snapshot)
+    if any(snapshot['counts'][key] for key in BUSY):
+        raise IngestBusy('Идёт или ожидается импорт в проектор; скачивание и очистка отложены')
+    if snapshot.get('counters_verified', True) is not True:
+        raise IngestUnavailable('Счётчики Ingest не подтвердились; новые операции отложены')
+    if not snapshot['jobs']:
+        # A fresh UI with six default zeroes can also mean its data request failed.
+        raise IngestUnavailable('Пустая очередь Ingest не подтверждена; скачивание отложено')
+    return snapshot
+
+
+class IngestInspector:
+    def __init__(self, driver):
+        self.driver = driver
+
+    def snapshot(self):
+        # Return only allowlisted UI fields; data-json can contain FTP credentials.
+        try:
+            raw = self.driver.execute_script(r'''
+const container = document.getElementById('ingestContent');
+if (!container || !container.getClientRects().length) return null;
+const names = ['pending','running','completed','failed','canceled','blocked'];
+const counts = {}, stateNames = {};
+let countersVerified = true;
+for (const name of names) {
+    const labels = Array.from(document.querySelectorAll('p.categoryFilter'));
+    const label = labels.find(el => el.getAttribute('data-tr') === name.toUpperCase()
+        || el.textContent.trim().toLowerCase() === name);
+    if (!label) return null;
+    const item = label.closest('li');
+    const count = item.querySelector('.leftPaneRightP');
+    const state = item.getAttribute('data-state');
+    if (state === null) return null;
+    if (!count || !/^\d+$/.test(count.textContent.trim())) {
+        countersVerified = false;
+        counts[name] = null;
+    } else { counts[name] = Number(count.textContent.trim()); }
+    stateNames[state] = name;
+}
+const jobs = Array.from(container.querySelectorAll('.rowItem')).map(row => {
+    let item = {};
+    try { item = JSON.parse(row.getAttribute('data-json') || '{}'); } catch (_) {}
+    return {job_id: row.getAttribute('data-jobid'),
+        state: stateNames[row.getAttribute('data-state')] || 'unknown',
+        title: String(item.title || row.querySelector('[title]')?.getAttribute('title') || ''),
+        item_id: String(item.itemId || '')};
+});
+for (const name of names) {
+    if (counts[name] === null) counts[name] = jobs.filter(job => job.state === name).length;
+}
+const loading = Array.from(document.querySelectorAll('.spinContainer')).some(el =>
+    el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden');
+return {counts, state_names: stateNames, jobs, loading, counters_verified: countersVerified};
+''')
+            snapshot = validate_snapshot(raw)
+            snapshot['observed_at'] = datetime.now(timezone.utc).isoformat()
+            return snapshot
+        except IngestUnavailable:
+            raise
+        except Exception:
+            raise IngestUnavailable('Не удалось прочитать Ingest; скачивание отложено') from None
+
+    def require_idle(self):
+        # A stale SPA screen is not permission to mutate downloads.
+        value = self.snapshot()
+        if any(value['counts'][key] for key in BUSY):
+            raise IngestBusy('Идёт или ожидается импорт в проектор; новые операции отложены')
+        try:
+            self.driver.refresh()
+            return require_idle(self.wait_ready())
+        except IngestUnavailable:
+            raise
+        except Exception:
+            raise IngestUnavailable('Свежая проверка Ingest не удалась; скачивание отложено') from None
+
+    def wait_ready(self):
+        stable = {'signature': None, 'since': 0}
+        def ready(_):
+            try:
+                value = self.snapshot()
+            except IngestUnavailable:
+                stable['signature'] = None
+                return False
+            signature = (tuple(value['counts'].items()),
+                         tuple((j['job_id'], j['state']) for j in value['jobs']))
+            if signature != stable['signature']:
+                stable.update(signature=signature, since=time.monotonic())
+                return False
+            return value if time.monotonic() - stable['since'] >= 2 else False
+        try:
+            return WebDriverWait(self.driver, 20, poll_frequency=0.5).until(ready)
+        except Exception:
+            raise IngestUnavailable('Очередь Ingest не подтвердилась; скачивание отложено') from None
+
+    def storage_snapshot(self):
+        """Only DOM-backed fields. Never expose source URLs or trigger an action."""
+        result = self.driver.execute_script('''
+const select = document.getElementById('selectSourceIngest');
+const content = document.getElementById('scanContent');
+if (!select || !content || !select.getClientRects().length) return null;
+const visible = el => !!el && !!el.getClientRects().length
+    && getComputedStyle(el).visibility !== 'hidden';
+return {source: select.selectedOptions[0]?.textContent.trim(),
+    scanning: visible(document.getElementById('scanSpinner')),
+    quick_scan: !!document.getElementById('quickScanCheckbox')?.checked,
+    error: content.innerText.includes('Failed to parse external storage'),
+    items: Array.from(content.querySelectorAll('.rowItem')).map(row => ({
+        item_id: row.getAttribute('data-itemid') || '',
+        kind: row.id.startsWith('cplRow') ? 'cpl' : row.id.startsWith('kdmRow') ? 'kdm' : 'unknown',
+        title: row.querySelector('a[title]')?.getAttribute('title') || '',
+        statuses: ['Missing key','Missing asset','Not encrypted'].filter(value => row.innerText.includes(value))
+    }))};
+''')
+        if not isinstance(result, dict):
+            raise IngestUnavailable('Не удалось прочитать Storage')
+        return result
+
+    def panel_locked(self):
+        value = self.driver.execute_script('''
+const lock = document.getElementById('lockApp');
+return lock ? lock.classList.contains('lockAppRed') : null;
+''')
+        if type(value) is not bool:
+            raise IngestUnavailable('Неизвестно состояние блокировки панели')
+        return value
+
+    def set_panel_locked(self, target):
+        if self.panel_locked() == target:
+            return
+        self.driver.find_element(By.ID, 'lockApp').click()
+        WebDriverWait(self.driver, 10).until(lambda _: self.panel_locked() == target)
+
+    def scan_storage(self, source='FTP NEW PC', timeout=120):
+        """One scan only, never touch an Ingest or Open in player control."""
+        if not isinstance(source, str) or not source.strip() or source.strip() in ('Select a source', '--- All locations ---'):
+            raise IngestUnavailable('Для сканирования нужен конкретный FTP-источник')
+        self.require_idle()
+        original_lock = self.panel_locked()
+        try:
+            if original_lock:
+                self.set_panel_locked(False)
+            self.driver.find_element(By.CSS_SELECTOR, "a[href='#tabs-storageview']").click()
+            select = WebDriverWait(self.driver, 10).until(
+                lambda d: d.find_element(By.ID, 'selectSourceIngest')
+                if d.find_element(By.ID, 'selectSourceIngest').is_displayed() else False)
+            chooser = Select(select)
+            if source not in [option.text.strip() for option in chooser.options]:
+                raise IngestUnavailable('Настроенный FTP-источник Storage отсутствует')
+            started = {'seen': False}
+            if chooser.first_selected_option.text.strip() != source:
+                # Choosing a source may itself start its scan. Do not double-click refresh.
+                chooser.select_by_visible_text(source)
+                initial = self.storage_snapshot()
+                if initial['source'] != source:
+                    raise IngestUnavailable('Не подтвердился выбранный источник Storage')
+                started['seen'] = initial['scanning']
+                if not initial['scanning']:
+                    self.driver.find_element(By.ID, 'refreshStorage').click()
+            else:
+                self.driver.find_element(By.ID, 'refreshStorage').click()
+            stable = {'signature': None, 'since': 0}
+            def completed(_):
+                value = self.storage_snapshot()
+                if value['source'] != source:
+                    raise IngestUnavailable('Источник Storage изменился во время сканирования')
+                if value['scanning']:
+                    started['seen'] = True
+                    stable['signature'] = None
+                    return False
+                if value['error']:
+                    raise IngestUnavailable('Storage сообщил об ошибке сканирования')
+                if not started['seen']:
+                    return False  # Never mistake an old cached list for a new scan.
+                signature = tuple((item['item_id'], item['kind'], tuple(item['statuses']))
+                                  for item in value['items'])
+                if signature != stable['signature']:
+                    stable.update(signature=signature, since=time.monotonic())
+                    return False
+                return value if time.monotonic() - stable['since'] >= 2 else False
+            result = WebDriverWait(self.driver, timeout, poll_frequency=0.1).until(completed)
+            result['observed_at'] = datetime.now(timezone.utc).isoformat()
+            self.driver.find_element(By.CSS_SELECTOR, "a[href='#tabs-ingestview']").click()
+            self.wait_ready()
+            self.require_idle()
+            return result
+        except IngestUnavailable:
+            raise
+        except Exception:
+            raise IngestUnavailable('Завершение сканирования Storage не подтверждено') from None
+        finally:
+            if original_lock:
+                self.set_panel_locked(True)
+
+
+@contextmanager
+def open_ingest(config):
+    driver = None
+    try:
+        try:
+            url = projector_url(config)
+            driver = build_driver(headless=True)
+            driver.set_page_load_timeout(30)
+            login(driver, url)
+            driver.get(url + '/#sms/ingest')
+            inspector = IngestInspector(driver)
+            inspector.wait_ready()
+        except IngestUnavailable:
+            raise
+        except Exception:
+            raise IngestUnavailable('Barco недоступен для проверки Ingest; скачивание отложено') from None
+        yield inspector
+    finally:
+        if driver is not None:
+            try:
+                driver.quit()
+            except Exception:
+                pass

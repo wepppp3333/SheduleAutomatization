@@ -85,6 +85,7 @@ def main_keyboard():
         [InlineKeyboardButton("Отменить включение очереди", callback_data="cancel_resume_menu")],
         [InlineKeyboardButton("Статус", callback_data="status_menu")],
         [InlineKeyboardButton("Доступность кинотеатров", callback_data="availability")],
+        [InlineKeyboardButton("Отчёт торрентов и Ingest", callback_data="ingest_report_menu")],
     ])
     return InlineKeyboardMarkup(rows)
 
@@ -165,9 +166,9 @@ async def button(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
     if action.endswith("_menu"):
         key = action[:-5]
-        if key in ACTIONS or key in ("status", "cancel_resume"):
+        if key in ACTIONS or key in ("status", "cancel_resume", "ingest_report"):
             await query.edit_message_text("Выберите кинотеатр:",
-                reply_markup=cinema_keyboard(key if key == "status" else key + "_confirm"))
+                reply_markup=cinema_keyboard(key if key in ("status", "ingest_report") else key + "_confirm"))
         return
     if ":" not in action:
         await query.edit_message_text("Неизвестная команда. Откройте /start.")
@@ -200,6 +201,8 @@ async def button(update: Update, context: ContextTypes.DEFAULT_TYPE):
             base = cinema["api_url"].rstrip("/")
             if command == "status":
                 response = await client.get(base + "/status", headers=headers)
+            elif command == "ingest_report":
+                response = await client.get(base + "/ingest/report", headers=headers)
             elif command == "cancel_resume":
                 response = await client.post(base + "/player/cancel-resume", headers=headers)
             elif command in ACTIONS:
@@ -211,6 +214,13 @@ async def button(update: Update, context: ContextTypes.DEFAULT_TYPE):
             text = f"Ошибка {cinema['label']}: HTTP {response.status_code}\n{payload}"
         elif command == "status":
             text = format_cinema_status(cinema["label"], payload)
+        elif command == "ingest_report":
+            full = (f"Сохранённый отчёт: {payload['created_at']}\n"
+                    "Это не проверка в реальном времени.\n\n" + payload["text"])
+            parts = split_mail_digest(full, limit=3400)
+            text = parts[0]
+            if len(parts) > 1:
+                text += "\nПродолжение: automation_artifacts/ingest_report/report.txt на ПК кинотеатра."
         elif command == "cancel_resume":
             text = (f"{cinema['label']}: " + ("включение очереди отменено."
                     if payload.get("status") == "cancelled" else "нет ожидающего таймера."))
@@ -227,6 +237,7 @@ async def button(update: Update, context: ContextTypes.DEFAULT_TYPE):
 def mail_digest(label, events):
     sections = {
         "Дополнительные материалы — проверьте вручную": [],
+        "Торренты и импорт — режим отчёта": [],
         "Ошибки и отложенная обработка": [],
         "Ключи KDM": [],
         "Фильмы": [],
@@ -245,6 +256,8 @@ def mail_digest(label, events):
         lowered = text.lower()
         if "есть ссылки на дополнительные материалы" in lowered:
             category = "Дополнительные материалы — проверьте вручную"
+        elif lowered.startswith("отчёт импорта"):
+            category = "Торренты и импорт — режим отчёта"
         elif any(word in lowered for word in ("ошибка", "не обработано", "отложена", "недоступен")):
             category = "Ошибки и отложенная обработка"
         elif "kdm:" in lowered:

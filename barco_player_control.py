@@ -61,8 +61,11 @@ def configure_logging():
     return close_log
 
 
-def build_driver():
+def build_driver(headless=False):
     options = Options()
+    if headless:
+        options.add_argument("--headless=new")
+        options.add_argument("--window-size=1600,1000")
     options.add_argument("--start-maximized")
     options.add_argument("--disable-blink-features=AutomationControlled")
     options.add_argument("--ignore-certificate-errors")
