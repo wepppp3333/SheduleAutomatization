@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 import automation_server as api
 
 from barco_ingest import (COUNTERS, IngestBusy, IngestInspector, IngestUnavailable,
-                          open_ingest, require_idle, validate_snapshot)
+                          disk_values_ready, open_ingest, require_idle, validate_snapshot)
 import ingest_report as report
 from mail_agent import Agent, Store, ensure_space
 from test_mail_agent import email, torrent
@@ -29,6 +29,12 @@ def snapshot(state=None):
 
 
 class QueueTests(unittest.TestCase):
+    def test_dashboard_disk_placeholders_are_not_measurements(self):
+        self.assertFalse(disk_values_ready('0 GB', '0 GB'))
+        self.assertFalse(disk_values_ready('265 GB', ''))
+        self.assertTrue(disk_values_ready('265.23 GB', '1654.70 GB'))
+        self.assertTrue(disk_values_ready('0 GB', '2000 GB'))
+
     def test_content_matching_and_space_are_report_only(self):
         value = {'packages': [{'compositions': [{'cpl_id': 'urn:uuid:ABC'}],
                                'local_bytes': 100, 'status': 'ready_for_scan'}]}

@@ -3,6 +3,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 import os
 import logging
+import re
 from pathlib import Path
 import time
 from urllib.parse import urlsplit
@@ -17,6 +18,13 @@ from barco_player_control import build_driver, login, DEFAULT_BARCO_URL
 
 COUNTERS = ('pending', 'running', 'completed', 'failed', 'canceled', 'blocked')
 BUSY = ('pending', 'running', 'blocked')
+
+
+def disk_values_ready(free, used):
+    pattern = r'\s*(\d+(?:[.,]\d+)?)\s*(GB|TB|GiB|TiB)\s*'
+    numbers = [re.fullmatch(pattern, text) for text in (free, used)]
+    return bool(all(numbers) and any(float(match[1].replace(',', '.')) > 0
+                                    for match in numbers))
 
 
 def capture_error(driver):
@@ -302,7 +310,23 @@ return {items, complete: filters.length === 3 && counts.every(n => n !== null)
                 return value if time.monotonic() - stable['since'] >= 2 else False
             content = WebDriverWait(self.driver, 60, poll_frequency=0.5).until(content_ready)
             navigate('#sms/dashboard', 'dashStorageFree')
-            free_text = self.driver.find_element(By.ID, 'dashStorageFree').text
+            disk_stable = {'value': None, 'since': 0}
+            def disk_ready(_):
+                free = self.driver.find_element(By.ID, 'dashStorageFree').text
+                used = self.driver.find_element(By.ID, 'dashStorageUsed').text
+                # Dashboard renders zero placeholders before receiving disk statistics.
+                if not disk_values_ready(free, used):
+                    disk_stable['value'] = None
+                    return False
+                value = (free, used)
+                if value != disk_stable['value']:
+                    disk_stable.update(value=value, since=time.monotonic())
+                    return False
+                return free if time.monotonic() - disk_stable['since'] >= 3 else False
+            try:
+                free_text = WebDriverWait(self.driver, 60, poll_frequency=0.5).until(disk_ready)
+            except Exception:
+                free_text = ''  # Unknown, never report an unconfirmed placeholder as full disk.
             result = {'content': content, 'free_text': free_text,
                       'observed_at': datetime.now(timezone.utc).isoformat()}
             return result
