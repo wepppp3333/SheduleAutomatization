@@ -12,6 +12,7 @@ Automation script that reads a cinema schedule from Excel and enters shows into 
 - `Start Barco API.cmd` -> Windows double-click launcher for the local API; `start_automation_server.ps1` loads user-scoped tokens and checks port 8080.
 - `Install Barco API Autostart.cmd` and `install_automation_autostart.ps1` -> create a per-user Windows Startup shortcut to the project-relative API launcher.
 - `telegram_bot.py` -> allowlisted Telegram control panel for starting and checking cinema automation jobs.
+- `availability_monitor.py`, `availability_config.json` -> central read-only availability checks in the bot, debounce, durable per-recipient notification outbox. Remote authenticated `GET /monitor` probes the projector TCP port from the cinema PC; no playback commands.
 - `mail_agent.py`, `mail_content.py` -> independent IMAP/qBittorrent/KDM agent; report mode by default, `--apply` enables D: downloads, extraction and oldest-completed cleanup with a 100 GiB reserve.
 - `mail_agent_config.example.json` -> non-secret Lukoyanov pilot template; copy to ignored `mail_agent_config.json` on the workstation.
 - `Configure Mail Agent.cmd`, `configure_mail_agent.ps1` -> interactive Windows setup for mail and qBittorrent credentials in user environment variables.
@@ -27,6 +28,7 @@ Automation script that reads a cinema schedule from Excel and enters shows into 
 - `automation_artifacts/barco_player_control.log` -> append-only log for Player/Control operations and confirmed hardware states.
 - `automation_artifacts/scheduler_timer.json` and `scheduler_timer.log` -> remote API delayed-resume state and history; pending timers are interrupted, never replayed after restart. New jobs cancel pending resume.
 - `automation_artifacts/player_status.json` -> last confirmed hardware snapshot with observation time, not live status.
+- `automation_artifacts/availability_state.json` and `availability_monitor.log` -> persisted monitoring state/outbox and transition history; bot `/availability` shows cached results. Mac must stay awake; a stopped bot cannot report its own outage.
 - `automation_artifacts/schedule.json` -> normalized schedule generated from the Excel input on every run.
 - `automation_artifacts/screenshots/` -> screenshots captured by selected failure handlers.
 - `drivers/chromedriver-win64/chromedriver.exe` -> bundled Windows ChromeDriver 153 used before Selenium Manager.

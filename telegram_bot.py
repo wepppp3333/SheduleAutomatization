@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 
 import httpx
+from availability_monitor import COMPONENTS, STATES, load_config, poll_availability
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.ext import (
     Application,
@@ -83,6 +84,7 @@ def main_keyboard():
     rows.extend([
         [InlineKeyboardButton("Отменить включение очереди", callback_data="cancel_resume_menu")],
         [InlineKeyboardButton("Статус", callback_data="status_menu")],
+        [InlineKeyboardButton("Доступность кинотеатров", callback_data="availability")],
     ])
     return InlineKeyboardMarkup(rows)
 
@@ -155,6 +157,9 @@ async def button(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     await query.answer()
     action = query.data
+    if action == "availability":
+        await query.edit_message_text(availability_text(), reply_markup=main_keyboard())
+        return
     if action == "main":
         await query.edit_message_text("Управление Barco", reply_markup=main_keyboard())
         return
@@ -330,16 +335,52 @@ async def poll_mail_events(application):
             await asyncio.sleep(60)
 
 
+def availability_text():
+    path = BASE_DIR / "automation_artifacts" / "availability_state.json"
+    if not path.exists():
+        return "Мониторинг ещё не выполнил первую проверку."
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        labels = {key: value["label"] for key, value in CINEMAS.items()}
+        labels.update({key: value["label"] for key, value in load_config().get("extra_computers", {}).items()})
+        labels["local"] = "Mac мониторинга"
+        lines = [f"Последняя проверка: {data['last_check']}",
+                 "Сохранённые результаты, не проверка в реальном времени:"]
+        for key, item in data["states"].items():
+            site, component = key.split(":", 1)
+            value = item["stable"] or item["candidate"]
+            lines.append(f"{labels.get(site, site)} — {COMPONENTS[component]}: {STATES.get(value, 'ожидание проверки')}")
+        local = data["states"].get("local:network", {})
+        if local.get("candidate") != "up":
+            lines.append("Проблема на Mac: результаты кинотеатров могут быть устаревшими.")
+        lines.append("Доступность TCP не подтверждает готовность к показу.")
+        return "\n".join(lines)
+    except (OSError, ValueError, KeyError, TypeError):
+        return "Не удалось прочитать результаты мониторинга. Проверьте availability_monitor.log."
+
+
+async def availability(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not is_allowed(update):
+        await deny(update)
+        return
+    await update.effective_message.reply_text(availability_text())
+
+
 async def start_mail_polling(application):
     application.bot_data["mail_event_task"] = asyncio.create_task(poll_mail_events(application))
+    application.bot_data["availability_task"] = asyncio.create_task(
+        poll_availability(application, CINEMAS, ALLOWED_USER_IDS))
 
 
 async def stop_mail_polling(application):
-    task = application.bot_data.get("mail_event_task")
-    if task:
-        task.cancel()
-        with suppress(asyncio.CancelledError):
-            await task
+    tasks = [application.bot_data.get(key) for key in ("mail_event_task", "availability_task")]
+    for task in tasks:
+        if task:
+            task.cancel()
+    for task in tasks:
+        if task:
+            with suppress(asyncio.CancelledError):
+                await task
 
 
 def main():
@@ -354,6 +395,7 @@ def main():
                    .post_init(start_mail_polling).post_stop(stop_mail_polling).build())
     application.add_handler(CommandHandler("start", start))
     application.add_handler(CommandHandler("whoami", whoami))
+    application.add_handler(CommandHandler("availability", availability))
     application.add_handler(CallbackQueryHandler(button))
     application.run_polling(allowed_updates=Update.ALL_TYPES)
 

@@ -2,12 +2,14 @@ import hmac
 import json
 import logging
 import os
+import socket
 import subprocess
 import sys
 import threading
 from datetime import datetime, timedelta
 from pathlib import Path
 from uuid import uuid4
+from urllib.parse import urlsplit
 
 from fastapi import FastAPI, Header, HTTPException
 
@@ -207,6 +209,32 @@ def health():
     return {
         "status": "ok",
         "computer": os.environ.get("COMPUTERNAME", "unknown"),
+    }
+
+
+@app.get("/monitor")
+def monitor_projector(x_api_key: str = Header(default="")):
+    """Probe the local projector TCP service; never log in or send commands."""
+    require_api_token(x_api_key)
+    target = os.getenv("BARCO_MONITOR_PROJECTOR_URL") or os.getenv(
+        "BARCO_URL", "https://192.168.100.2:43744")
+    try:
+        parsed = urlsplit(target)
+        if parsed.scheme not in ("http", "https") or not parsed.hostname:
+            raise ValueError("Invalid projector URL")
+        port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    except ValueError:
+        raise HTTPException(status_code=503, detail="Invalid projector monitoring URL")
+    reachable = True
+    try:
+        with socket.create_connection((parsed.hostname, port), timeout=3):
+            pass
+    except OSError:
+        reachable = False
+    return {
+        "checked_at": datetime.now().astimezone().isoformat(),
+        "projector_reachable": reachable,
+        "probe": "tcp",
     }
 
 

@@ -1,0 +1,12 @@
+{
+  "enabled": true,
+  "interval_seconds": 60,
+  "failure_checks": 3,
+  "recovery_checks": 2,
+  "extra_computers": {
+    "kozulka": {
+      "label": "Козулька",
+      "tailscale_ip": "100.82.240.85"
+    }
+  }
+}
