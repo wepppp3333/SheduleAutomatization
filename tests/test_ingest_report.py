@@ -28,6 +28,16 @@ def snapshot(state=None):
 
 
 class QueueTests(unittest.TestCase):
+    def test_snapshot_reports_missing_counter_without_dumping_dom(self):
+        driver = Mock()
+        driver.execute_script.return_value = {
+            'inspection_error': 'missing_counter_state', 'counter': 'running',
+            'private_url': 'secret'}
+        with self.assertRaises(IngestUnavailable) as caught:
+            IngestInspector(driver).snapshot()
+        self.assertIn('missing_counter_state: running', str(caught.exception))
+        self.assertNotIn('secret', str(caught.exception))
+
     def test_wait_ready_selects_jobs_tab_when_storage_is_restored(self):
         driver = Mock()
         container = Mock()

@@ -83,7 +83,7 @@ class IngestInspector:
         try:
             raw = self.driver.execute_script(r'''
 const container = document.getElementById('ingestContent');
-if (!container || !container.getClientRects().length) return null;
+if (!container || !container.getClientRects().length) return {inspection_error: 'queue_hidden'};
 const names = ['pending','running','completed','failed','canceled','blocked'];
 const counts = {}, stateNames = {};
 let countersVerified = true;
@@ -91,11 +91,12 @@ for (const name of names) {
     const labels = Array.from(document.querySelectorAll('p.categoryFilter'));
     const label = labels.find(el => el.getAttribute('data-tr') === name.toUpperCase()
         || el.textContent.trim().toLowerCase() === name);
-    if (!label) return null;
+    if (!label) return {inspection_error: 'missing_counter_label', counter: name};
     const item = label.closest('li');
+    if (!item) return {inspection_error: 'missing_counter_container', counter: name};
     const count = item.querySelector('.leftPaneRightP');
     const state = item.getAttribute('data-state');
-    if (state === null) return null;
+    if (state === null) return {inspection_error: 'missing_counter_state', counter: name};
     if (!count || !/^\d+$/.test(count.textContent.trim())) {
         countersVerified = false;
         counts[name] = null;
@@ -117,13 +118,20 @@ const loading = Array.from(document.querySelectorAll('.spinContainer')).some(el 
     el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden');
 return {counts, state_names: stateNames, jobs, loading, counters_verified: countersVerified};
 ''')
+            if isinstance(raw, dict) and raw.get('inspection_error') in (
+                    'queue_hidden', 'missing_counter_label',
+                    'missing_counter_container', 'missing_counter_state'):
+                counter = raw.get('counter')
+                suffix = ': ' + counter if counter in COUNTERS else ''
+                raise IngestUnavailable('Диагностика Ingest: ' + raw['inspection_error'] + suffix)
             snapshot = validate_snapshot(raw)
             snapshot['observed_at'] = datetime.now(timezone.utc).isoformat()
             return snapshot
         except IngestUnavailable:
             raise
-        except Exception:
-            raise IngestUnavailable('Не удалось прочитать Ingest; скачивание отложено') from None
+        except Exception as error:
+            raise IngestUnavailable('Не удалось прочитать Ingest (' + type(error).__name__
+                                    + '); скачивание отложено') from None
 
     def require_idle(self):
         # A stale SPA screen is not permission to mutate downloads.
@@ -139,12 +147,13 @@ return {counts, state_names: stateNames, jobs, loading, counters_verified: count
             raise IngestUnavailable('Свежая проверка Ingest не удалась; скачивание отложено') from None
 
     def wait_ready(self):
-        stable = {'signature': None, 'since': 0}
+        stable = {'signature': None, 'since': 0, 'reason': 'Ожидание стабильной очереди'}
         def ready(_):
             try:
                 # Barco can restore Storage instead of the queue after navigation.
                 containers = self.driver.find_elements(By.ID, 'ingestContent')
                 if not any(element.is_displayed() for element in containers):
+                    stable['reason'] = 'Контейнер ingestContent не виден; ожидается вкладка Ingest jobs'
                     tabs = self.driver.find_elements(
                         By.CSS_SELECTOR, "a[href='#tabs-ingestview']")
                     for tab in tabs:
@@ -154,7 +163,12 @@ return {counts, state_names: stateNames, jobs, loading, counters_verified: count
                     stable['signature'] = None
                     return False
                 value = self.snapshot()
-            except IngestUnavailable:
+            except IngestUnavailable as error:
+                stable['reason'] = str(error)
+                stable['signature'] = None
+                return False
+            except Exception as error:
+                stable['reason'] = 'Переход к очереди: ' + type(error).__name__
                 stable['signature'] = None
                 return False
             signature = (tuple(value['counts'].items()),
@@ -166,7 +180,8 @@ return {counts, state_names: stateNames, jobs, loading, counters_verified: count
         try:
             return WebDriverWait(self.driver, 20, poll_frequency=0.5).until(ready)
         except Exception:
-            raise IngestUnavailable('Очередь Ingest не подтвердилась; скачивание отложено') from None
+            raise IngestUnavailable('Очередь Ingest не подтвердилась; скачивание отложено. '
+                                    + stable['reason']) from None
 
     def storage_snapshot(self):
         """Only DOM-backed fields. Never expose source URLs or trigger an action."""
