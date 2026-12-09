@@ -96,17 +96,28 @@ def wait_for_model(driver, timeout=20):
 
 def main_status(driver):
     wait_for_model(driver)
-    return driver.execute_script(
+    status = driver.execute_script(
         """
 const model = window.g_MainStatusModel;
 return {
-    playerMode: Number(model.get('playerMode')),
-    playerState: Number(model.get('playerState')),
-    lampOn: Boolean(model.get('isProjectorLampOn')),
-    dowserClosed: Boolean(model.get('isProjectorDowserClosed'))
+    playerMode: model.get('playerMode'),
+    playerState: model.get('playerState'),
+    lampOn: model.get('isProjectorLampOn'),
+    dowserClosed: model.get('isProjectorDowserClosed')
 };
 """
     )
+    if (
+        not isinstance(status, dict)
+        or type(status.get("playerMode")) is not int
+        or status["playerMode"] not in (PLAYER_MODE_NORMAL, PLAYER_MODE_SCHEDULER)
+        or type(status.get("playerState")) is not int
+        or status["playerState"] not in range(5)
+        or type(status.get("lampOn")) is not bool
+        or type(status.get("dowserClosed")) is not bool
+    ):
+        raise RuntimeError(f"Неизвестное состояние проектора: {status}")
+    return status
 
 
 def wait_for_status(driver, predicate, description, timeout=30):
@@ -189,6 +200,7 @@ def unlock_controls_if_needed(driver):
 
 
 def disable_scheduler(driver, status):
+    status = main_status(driver)
     if status["playerMode"] == PLAYER_MODE_SCHEDULER:
         send_sms_command(driver, "changeMode", PLAYER_MODE_NORMAL)
         return wait_for_status(
@@ -201,6 +213,7 @@ def disable_scheduler(driver, status):
 
 
 def stop_player(driver, status):
+    status = main_status(driver)
     if status["playerState"] in (PLAYER_STATE_CLEARED, PLAYER_STATE_STOPPED):
         print("Player уже остановлен или очищен")
         return status
@@ -217,6 +230,7 @@ def stop_player(driver, status):
 
 
 def close_dowser(driver, status):
+    status = main_status(driver)
     if not status["dowserClosed"]:
         send_sms_command(driver, "setDowser", True)
         return wait_for_status(
@@ -229,6 +243,7 @@ def close_dowser(driver, status):
 
 
 def turn_lamp_off(driver, status):
+    status = main_status(driver)
     if status["lampOn"]:
         send_sms_command(driver, "setLamp", False)
         return wait_for_status(
@@ -242,6 +257,7 @@ def turn_lamp_off(driver, status):
 
 
 def enable_scheduler(driver, status):
+    status = main_status(driver)
     if status["playerMode"] != PLAYER_MODE_SCHEDULER:
         send_sms_command(driver, "changeMode", PLAYER_MODE_SCHEDULER)
         return wait_for_status(
@@ -258,6 +274,25 @@ def prepare_control(driver):
     status = main_status(driver)
     print(f"Начальное состояние: {status}")
     return status
+
+
+def lamp_and_dowser_off(driver):
+    status = prepare_control(driver)
+    status = close_dowser(driver, status)
+    status = turn_lamp_off(driver, status)
+    status = main_status(driver)
+    if status["lampOn"] or not status["dowserClosed"]:
+        raise RuntimeError(f"Небезопасное итоговое состояние: {status}")
+    print(f"Операция завершена успешно. Итоговое состояние: {status}")
+
+
+def resume_scheduler(driver):
+    status = prepare_control(driver)
+    # Do not resume after an operator has restarted playback or equipment.
+    if (status["lampOn"] or not status["dowserClosed"]
+            or status["playerState"] not in (PLAYER_STATE_CLEARED, PLAYER_STATE_STOPPED)):
+        raise RuntimeError(f"Состояние изменилось; включение очереди отменено: {status}")
+    enable_scheduler(driver, status)
 
 
 def shutdown_and_schedule(driver):
@@ -314,6 +349,8 @@ def parse_args():
     parser.add_argument(
         "action",
         choices=[
+            "lamp-and-dowser-off",
+            "resume-scheduler",
             "shutdown-and-schedule",
             "disable-schedule-and-projector",
             "stop-and-disable-schedule",
@@ -331,12 +368,26 @@ def main():
         base_url = os.getenv("BARCO_URL", DEFAULT_BARCO_URL).rstrip("/")
         driver = build_driver()
         login(driver, base_url)
-        if args.action == "shutdown-and-schedule":
+        if args.action == "lamp-and-dowser-off":
+            lamp_and_dowser_off(driver)
+        elif args.action == "resume-scheduler":
+            resume_scheduler(driver)
+        elif args.action == "shutdown-and-schedule":
             shutdown_and_schedule(driver)
         elif args.action == "disable-schedule-and-projector":
             disable_schedule_and_projector(driver)
         elif args.action == "stop-and-disable-schedule":
             stop_and_disable_schedule(driver)
+        status = main_status(driver)
+        status_path = os.getenv("BARCO_STATUS_PATH")
+        if status_path:
+            destination = Path(status_path)
+            temporary = destination.with_suffix(".tmp")
+            temporary.write_text(json.dumps({
+                "observed_at": datetime.now().astimezone().isoformat(),
+                "state": status,
+            }), encoding="utf-8")
+            temporary.replace(destination)
     except Exception:
         print("Необработанная ошибка управления Barco:")
         traceback.print_exc()

@@ -6,6 +6,7 @@ Automation script that reads a cinema schedule from Excel and enters shows into 
 
 - `barco_open_chrome.py` -> main automation entry point; Excel parsing, logging, Chrome startup, login, and scheduler automation.
 - `barco_player_control.py` -> state-aware Player/Control automation for safe shutdown with either Scheduler restored or left disabled.
+- Player actions also include equipment-only shutdown and guarded Scheduler resume; every transition re-reads validated model state.
 - `automation_server.py` -> authenticated FastAPI handler for remote runs over Tailscale; prevents concurrent automation jobs.
 - `start_automation_server.ps1` -> discovers the computer's Tailscale IPv4 address and starts the handler on all local interfaces, port 8080; optional `BARCO_TAILSCALE_KEEPALIVE_IP` runs periodic outbound Tailscale ping while the API runs.
 - `Start Barco API.cmd` -> Windows double-click launcher for the local API; `start_automation_server.ps1` loads user-scoped tokens and checks port 8080.
@@ -24,6 +25,8 @@ Automation script that reads a cinema schedule from Excel and enters shows into 
 - `automation_artifacts/` -> runtime output created automatically; contains log, generated JSON, and screenshots.
 - `automation_artifacts/barco_automation.log` -> append-only console and exception log.
 - `automation_artifacts/barco_player_control.log` -> append-only log for Player/Control operations and confirmed hardware states.
+- `automation_artifacts/scheduler_timer.json` and `scheduler_timer.log` -> remote API delayed-resume state and history; pending timers are interrupted, never replayed after restart. New jobs cancel pending resume.
+- `automation_artifacts/player_status.json` -> last confirmed hardware snapshot with observation time, not live status.
 - `automation_artifacts/schedule.json` -> normalized schedule generated from the Excel input on every run.
 - `automation_artifacts/screenshots/` -> screenshots captured by selected failure handlers.
 - `drivers/chromedriver-win64/chromedriver.exe` -> bundled Windows ChromeDriver 153 used before Selenium Manager.

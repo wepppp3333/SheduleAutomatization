@@ -1,9 +1,11 @@
 import hmac
+import json
+import logging
 import os
 import subprocess
 import sys
 import threading
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from uuid import uuid4
 
@@ -30,6 +32,52 @@ state = {
     "error": None,
 }
 process = None
+timer_cancel = threading.Event()
+TIMER_PATH = BASE_DIR / "automation_artifacts" / "scheduler_timer.json"
+STATUS_PATH = BASE_DIR / "automation_artifacts" / "player_status.json"
+timer_state = {"status": "idle", "resume_at": None}
+logger = logging.getLogger("barco-api")
+
+
+def save_timer():
+    TIMER_PATH.parent.mkdir(parents=True, exist_ok=True)
+    temporary = TIMER_PATH.with_suffix(".tmp")
+    temporary.write_text(json.dumps(timer_state), encoding="utf-8")
+    temporary.replace(TIMER_PATH)
+    logger.info("Scheduler timer: %s", timer_state)
+    with TIMER_PATH.with_suffix(".log").open("a", encoding="utf-8") as log:
+        log.write(f"{datetime.now().astimezone().isoformat()} {json.dumps(timer_state)}\n")
+
+
+@app.on_event("startup")
+def recover_timer():
+    # Never replay a hardware command left pending by an API restart.
+    if TIMER_PATH.exists():
+        try:
+            previous = json.loads(TIMER_PATH.read_text(encoding="utf-8"))
+            if not isinstance(previous, dict):
+                raise ValueError("Invalid timer state")
+        except (OSError, ValueError):
+            previous = {"status": "interrupted", "resume_at": None}
+        if previous.get("status") in ("preparing", "waiting", "resuming"):
+            previous["status"] = "interrupted"
+        timer_state.update(previous)
+        save_timer()
+
+
+@app.on_event("shutdown")
+def stop_pending_timer():
+    with state_lock:
+        cancel_timer_locked()
+
+
+def cancel_timer_locked():
+    if timer_state["status"] in ("preparing", "waiting"):
+        timer_cancel.set()
+        timer_state.update(status="cancelled", resume_at=None)
+        save_timer()
+        return True
+    return False
 
 
 def require_api_token(x_api_key: str):
@@ -42,30 +90,81 @@ def require_api_token(x_api_key: str):
         raise HTTPException(status_code=401, detail="Invalid API token")
 
 
-def run_automation(job_id: str, command: list[str]):
+def run_automation(job_id: str, command: list[str], cancellation=None):
     global process
 
     try:
+        environment = os.environ.copy()
+        environment["BARCO_STATUS_PATH"] = str(STATUS_PATH)
+        STATUS_PATH.parent.mkdir(parents=True, exist_ok=True)
         process = subprocess.Popen(
             command,
             cwd=BASE_DIR,
+            env=environment,
         )
         exit_code = process.wait()
+        with state_lock:
+            delayed = state["action"] == "stop-and-resume-later"
+        if delayed:
+            if exit_code != 0:
+                with state_lock:
+                    timer_state.update(status="failed", resume_at=None)
+                    save_timer()
+            else:
+                with state_lock:
+                    if not cancellation.is_set():
+                        timer_state.update(
+                            status="waiting",
+                            resume_at=(datetime.now().astimezone() + timedelta(minutes=15)).isoformat(),
+                        )
+                        state["status"] = "waiting"
+                        save_timer()
+                cancelled = cancellation.wait(15 * 60)
+                with state_lock:
+                    if cancelled or cancellation.is_set() or state["job_id"] != job_id:
+                        if state["job_id"] == job_id:
+                            state["status"] = "cancelled"
+                        return
+                    deadline = datetime.fromisoformat(timer_state["resume_at"])
+                    if (datetime.now().astimezone() - deadline).total_seconds() > 60:
+                        timer_state["status"] = "expired"
+                        state["status"] = "cancelled"
+                        save_timer()
+                        return
+                    timer_state["status"] = "resuming"
+                    state["status"] = "running"
+                    save_timer()
+                process = subprocess.Popen(
+                    [sys.executable, str(PLAYER_CONTROL_SCRIPT), "resume-scheduler"],
+                    cwd=BASE_DIR, env=environment,
+                )
+                exit_code = process.wait()
+                with state_lock:
+                    timer_state["status"] = "completed" if exit_code == 0 else "failed"
+                    save_timer()
         with state_lock:
             state["status"] = "success" if exit_code == 0 else "failed"
             state["exit_code"] = exit_code
     except Exception as error:
         with state_lock:
-            state["status"] = "failed"
-            state["error"] = str(error)
+            if state["job_id"] == job_id:
+                state["status"] = "failed"
+                state["error"] = str(error)
+                if state["action"] == "stop-and-resume-later":
+                    timer_state["status"] = "failed"
+                    save_timer()
     finally:
         with state_lock:
-            state["finished_at"] = datetime.now().isoformat(timespec="seconds")
-        process = None
+            if state["job_id"] == job_id:
+                state["finished_at"] = datetime.now().isoformat(timespec="seconds")
+                process = None
 
 
 def start_job(action: str, command: list[str]):
+    global timer_cancel
     with state_lock:
+        # A new command revokes an outstanding delayed enable, even if busy.
+        cancel_timer_locked()
         if state["status"] == "running":
             raise HTTPException(
                 status_code=409,
@@ -88,10 +187,15 @@ def start_job(action: str, command: list[str]):
                 "error": None,
             }
         )
+        if action == "stop-and-resume-later":
+            timer_cancel = threading.Event()
+            timer_state.update(status="preparing", resume_at=None)
+            save_timer()
+        cancellation = timer_cancel
 
     worker = threading.Thread(
         target=run_automation,
-        args=(job_id, command),
+        args=(job_id, command, cancellation),
         daemon=True,
     )
     worker.start()
@@ -110,7 +214,37 @@ def health():
 def get_status(x_api_key: str = Header(default="")):
     require_api_token(x_api_key)
     with state_lock:
-        return dict(state)
+        result = dict(state)
+        result["timer"] = dict(timer_state)
+        try:
+            result["projector"] = json.loads(STATUS_PATH.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            result["projector"] = None
+        return result
+
+
+@app.post("/player/cancel-resume")
+def cancel_resume(x_api_key: str = Header(default="")):
+    require_api_token(x_api_key)
+    with state_lock:
+        if timer_state["status"] == "resuming":
+            raise HTTPException(status_code=409, detail="Resume already started")
+        cancelled = cancel_timer_locked()
+        return {"status": "cancelled" if cancelled else "no_pending_timer"}
+
+
+@app.post("/player/lamp-and-dowser-off", status_code=202)
+def lamp_and_dowser_off(x_api_key: str = Header(default="")):
+    require_api_token(x_api_key)
+    return start_job("lamp-and-dowser-off", [
+        sys.executable, str(PLAYER_CONTROL_SCRIPT), "lamp-and-dowser-off"])
+
+
+@app.post("/player/stop-and-resume-later", status_code=202)
+def stop_and_resume_later(x_api_key: str = Header(default="")):
+    require_api_token(x_api_key)
+    return start_job("stop-and-resume-later", [
+        sys.executable, str(PLAYER_CONTROL_SCRIPT), "stop-and-disable-schedule"])
 
 
 @app.get("/mail/events")
