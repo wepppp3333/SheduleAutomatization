@@ -29,6 +29,30 @@ def snapshot(state=None):
 
 
 class QueueTests(unittest.TestCase):
+    def test_content_matching_and_space_are_report_only(self):
+        value = {'packages': [{'compositions': [{'cpl_id': 'urn:uuid:ABC'}],
+                               'local_bytes': 100, 'status': 'ready_for_scan'}]}
+        report.annotate_content_space(value, {'content': {'items': ['abc'], 'complete': True},
+                                              'free_text': '500 GB'})
+        self.assertEqual(value['packages'][0]['status'], 'already_in_content')
+        self.assertEqual(value['projector_space']['required_bytes_upper_bound'], 0)
+        self.assertEqual(value['projector_space']['status'], 'sufficient_estimate')
+
+    def test_filtered_content_never_proves_absence_or_space_sufficiency(self):
+        value = {'packages': [{'compositions': [{'cpl_id': 'abc'}], 'local_bytes': 100}]}
+        report.annotate_content_space(value, {'content': {'items': ['other'], 'complete': False},
+                                              'free_text': '500 GB'})
+        self.assertIsNone(value['packages'][0]['compositions'][0]['present_in_content'])
+        self.assertEqual(value['projector_space']['status'], 'unknown')
+
+    def test_insufficient_or_unknown_projector_capacity(self):
+        for text, expected in [('1 GB', 'insufficient_estimate'), ('?', 'unknown')]:
+            value = {'packages': [{'compositions': [{'cpl_id': 'abc'}], 'local_bytes': 100}]}
+            report.annotate_content_space(value, {'content': {'items': ['other'], 'complete': True},
+                                                  'free_text': text})
+            self.assertEqual(value['projector_space']['status'], expected)
+            self.assertFalse(value['packages'][0]['compositions'][0]['present_in_content'])
+
     def test_non_interactable_navigation_uses_restricted_dom_click(self):
         driver, link = Mock(), Mock()
         link.click.side_effect = ElementNotInteractableException()

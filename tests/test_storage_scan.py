@@ -137,6 +137,8 @@ class ReportScanTests(unittest.TestCase):
         self.inspector = Mock()
         self.inspector.snapshot.return_value = snapshot('completed')
         self.inspector.scan_storage.return_value = storage()
+        self.inspector.content_and_space.return_value = {
+            'content': {'items': ['another-cpl'], 'complete': False}, 'free_text': '500 GB'}
         self.package = dict(folder='DCP', assetmap_id='asset', cpl_ids=['urn:uuid:cpl'], pkl_ids=['pkl'])
         self.config = dict(cinema='Test', films_dir=str(self.root), scan_storage=True,
                            storage_source_label='FTP NEW PC')
@@ -202,7 +204,8 @@ class ReportScanTests(unittest.TestCase):
         value['items'][0]['statuses'].append('Missing asset')
         self.inspector.scan_storage.return_value = value
         result = self.run_report()
-        self.assertEqual(result['packages'][0]['status'], 'asset_dependencies_need_review')
+        self.assertEqual(result['packages'][0]['status'], 'visible_in_storage_needs_content_and_space_check')
+        self.assertTrue(result['packages'][0]['compositions'][0]['key']['warnings'])
         self.assertEqual(result['packages'][0]['compositions'][0]['key']['status'], 'missing')
 
     def test_scan_failure_discards_old_positive_result(self):

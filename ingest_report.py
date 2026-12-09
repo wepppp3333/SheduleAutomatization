@@ -6,6 +6,7 @@ import json
 import logging
 from logging.handlers import RotatingFileHandler
 import os
+import re
 from pathlib import Path
 import sys
 import time
@@ -38,7 +39,7 @@ def key_policy(storage_status=None):
     elif 'not encrypted' in statuses:
         key_status = 'not_required'
     if 'missing asset' in statuses:
-        warnings.append('Missing asset: требуется проверка файлов и зависимостей OV/VF; это не ошибка KDM.')
+        warnings.append('Missing asset: предупреждение о зависимостях OV/VF, не блокирует импорт; показ не проверен.')
     return {'status': key_status, 'required_for_import': False,
             'playback_ready': False if key_status == 'missing' else None,
             'warnings': warnings}
@@ -143,6 +144,8 @@ def local_packages(qbit, torrent, films):
         if not pkl_ids:
             raise ValueError('DCP PackingList не найден или не прочитан')
         packages.append({'folder': assetmap.parent.name, 'path': str(assetmap.parent),
+                         'local_bytes': sum(path.stat().st_size for path in resolved
+                                            if contained(path, assetmap.parent)),
                          'assetmap_id': assetmap_id, 'pkl_ids': sorted(set(pkl_ids)),
                          'cpl_ids': sorted(set(cpl_ids))})
     return packages
@@ -204,9 +207,6 @@ def build_report(qbit, films, snapshot, cinema, storage_observations=None):
                 elif storage_observations is not None and report['ready_for_scan']:
                     if not package['compositions'] or not all(cpl['visible_in_storage'] for cpl in package['compositions']):
                         package['status'] = 'not_fully_visible_in_storage'
-                    elif any('Missing asset:' in warning for cpl in package['compositions']
-                             for warning in cpl['key']['warnings']):
-                        package['status'] = 'asset_dependencies_need_review'
                     else:
                         package['status'] = 'visible_in_storage_needs_content_and_space_check'
                 report['packages'].append(package)
@@ -215,6 +215,45 @@ def build_report(qbit, films, snapshot, cinema, storage_observations=None):
             reason = str(error) if isinstance(error, ValueError) else type(error).__name__
             report['rejected'].append({'name': torrent.get('name', ''), 'reason': reason[:250]})
     return report
+
+
+def annotate_content_space(report, observation, reserve_gib=100):
+    """Display-space estimates are advisory; never an import authorization."""
+    content = observation['content']
+    ids = {value.casefold().removeprefix('urn:uuid:') for value in content['items']}
+    complete = content.get('complete') is True
+    report['content_verified'] = complete
+    needed = 0
+    sizes_known = True
+    for package in report['packages']:
+        compositions = package['compositions']
+        for cpl in compositions:
+            present = cpl['cpl_id'].casefold().removeprefix('urn:uuid:') in ids
+            cpl['present_in_content'] = True if present else False if complete else None
+        present = bool(compositions) and all(cpl['present_in_content'] is True for cpl in compositions)
+        package['content_status'] = ('already_present' if present else
+                                     'not_fully_present' if complete else 'unknown')
+        if present:
+            package['status'] = 'already_in_content'
+        else:
+            size = package.get('local_bytes')
+            if type(size) is not int or size < 0:
+                sizes_known = False
+            else:
+                needed += size
+    match = re.fullmatch(r'\s*(\d+(?:[.,]\d+)?)\s*(GB|TB|GiB|TiB)\s*', observation['free_text'])
+    free = None
+    if match:
+        scale = {'GB': 10**9, 'TB': 10**12, 'GiB': 2**30, 'TiB': 2**40}[match[2]]
+        # Allow for display rounding; do not overstate the available capacity.
+        free = max(0, int((float(match[1].replace(',', '.')) - .01) * scale))
+    report['projector_space'] = {'free_bytes_lower_bound': free,
+        'required_bytes_upper_bound': needed if sizes_known else None,
+        'reserve_bytes': int(reserve_gib * 2**30),
+        'status': 'unknown', 'estimate_only': True}
+    if free is not None and sizes_known and complete:
+        report['projector_space']['status'] = ('sufficient_estimate' if free >= needed + int(reserve_gib * 2**30)
+                                                else 'insufficient_estimate')
 
 
 def report_text(report):
@@ -242,11 +281,26 @@ def report_text(report):
     if report.get('transfer_conflict'):
         lines.append('КОНФЛИКТ: импорт занят/не подтверждён и есть незавершённые торренты. '
                      'Уже запущенные вручную загрузки автоматически не останавливались.')
+    lines.append('Content: ' + ('полный список CPL проверен по ID' if report.get('content_verified')
+                               else 'полнота списка не подтверждена'))
+    if report.get('content_space_reason'):
+        lines.append(report['content_space_reason'])
+    space = report.get('projector_space')
+    if space:
+        lines.append('Место на проекторе: ' + space['status'] + '; свободно не менее ' +
+                     (f"{space['free_bytes_lower_bound'] / 2**30:.2f} ГиБ" if space['free_bytes_lower_bound'] is not None else 'неизвестно') +
+                     f"; резерв {space['reserve_bytes'] / 2**30:.0f} ГиБ; оценка, не разрешение импорта.")
+        if space['required_bytes_upper_bound'] is not None:
+            lines.append(f"Объём новых/неподтверждённых пакетов: до {space['required_bytes_upper_bound'] / 2**30:.2f} ГиБ (без дедупликации).")
     for package in report['packages']:
         lines.append(f"{package['folder']}: {package['status']}")
         compositions = package.get('compositions', [])
         for cpl in compositions:
             key = cpl['key']
+            if 'present_in_content' in cpl:
+                presence = cpl['present_in_content']
+                lines.append(f"  {cpl['cpl_id']}: Content — " +
+                             ('найден' if presence is True else 'не найден в полном списке' if presence is False else 'наличие неизвестно'))
             if key['status'] == 'not_checked':
                 lines.append(f"  {cpl['cpl_id']}: KDM не проверен; готовность к показу неизвестна.")
             elif key['status'] == 'not_required':
@@ -259,7 +313,7 @@ def report_text(report):
         lines.append(f"Не готов: {rejected['name']} — {rejected['reason']}")
     if not report['packages']:
         lines.append('Подтверждённых локальных DCP-пакетов нет.')
-    lines.append('Наличие в Content, место на сервере и целостность MXF ещё не проверены. Импорт не разрешён этим отчётом.')
+    lines.append('Целостность MXF и готовность к показу не подтверждены. Импорт не разрешён этим отчётом.')
     return '\n'.join(lines)
 
 
@@ -350,6 +404,10 @@ def run_once(config, scan_cache=None):
                         snapshot = None
                     report = build_report(qbit, Path(config['films_dir']), snapshot, config['cinema'])
                     report['storage_reason'] = str(error)
+                try:
+                    annotate_content_space(report, inspector.content_and_space())
+                except IngestUnavailable as error:
+                    report['content_space_reason'] = str(error)
                 return report
         except IngestUnavailable as error:
             logger.warning('Ingest: %s', error)

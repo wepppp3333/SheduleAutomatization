@@ -253,6 +253,66 @@ return {source: select.selectedOptions[0]?.textContent.trim(),
             raise IngestUnavailable('Не удалось прочитать Storage')
         return result
 
+    def content_and_space(self):
+        """Read Content/Clips and Dashboard only; never select a film or import."""
+        def navigate(href, marker):
+            def ready(_):
+                elements = self.driver.find_elements(By.ID, marker)
+                if any(element.is_displayed() for element in elements):
+                    return True
+                for link in self.driver.find_elements(By.CSS_SELECTOR, f"a[href$='{href}']"):
+                    if link.is_displayed():
+                        try:
+                            link.click()
+                        except ElementNotInteractableException:
+                            self.driver.execute_script('arguments[0].click()', link)
+                        break
+                return False
+            WebDriverWait(self.driver, 60, poll_frequency=0.5).until(ready)
+
+        try:
+            navigate('#sms/content', 'contentBrowserTabContainer')
+            navigate('#tabs-clips', 'divClipTable')
+            stable = {'value': None, 'since': 0}
+            def content_ready(_):
+                value = self.driver.execute_script('''
+const table = document.getElementById('divClipTable');
+if (!table || !table.getClientRects().length) return null;
+const filters = Array.from(document.querySelectorAll('#validFilter li'));
+const counts = filters.map(el => {
+ const match = el.innerText.trim().match(/(\\d+)$/);
+ return match ? Number(match[1]) : null;
+});
+const search = document.getElementById('contentbrowserSearch');
+const items = Array.from(table.querySelectorAll('.rowItem')).map(el => el.getAttribute('data-itemid'));
+const loading = Array.from(document.querySelectorAll('.spinContainer')).some(el => el.getClientRects().length);
+return {items, complete: filters.length === 3 && counts.every(n => n !== null)
+ && filters.every(el => el.classList.contains('legendItemNeutral'))
+ && !!search && !search.value && !loading
+ && counts.reduce((a,b) => a+b, 0) === items.length};
+''')
+                if not isinstance(value, dict) or not isinstance(value.get('items'), list):
+                    return False
+                if (not value['items'] or len(set(value['items'])) != len(value['items'])
+                        or any(not isinstance(item, str) or not item for item in value['items'])):
+                    return False
+                if value != stable['value']:
+                    stable.update(value=value, since=time.monotonic())
+                    return False
+                return value if time.monotonic() - stable['since'] >= 2 else False
+            content = WebDriverWait(self.driver, 60, poll_frequency=0.5).until(content_ready)
+            navigate('#sms/dashboard', 'dashStorageFree')
+            free_text = self.driver.find_element(By.ID, 'dashStorageFree').text
+            result = {'content': content, 'free_text': free_text,
+                      'observed_at': datetime.now(timezone.utc).isoformat()}
+            return result
+        except Exception as error:
+            capture_error(self.driver)
+            raise IngestUnavailable('Проверка Content/места не завершена (' + type(error).__name__ + ')') from None
+        finally:
+            # Future queue checks must observe the queue, not Dashboard.
+            self.wait_ready()
+
     def panel_locked(self):
         value = self.driver.execute_script('''
 const lock = document.getElementById('lockApp');
