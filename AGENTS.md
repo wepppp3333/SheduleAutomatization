@@ -16,6 +16,7 @@ Automation script that reads a cinema schedule from Excel and enters shows into 
 - `mail_agent.py`, `mail_content.py` -> independent IMAP/qBittorrent/KDM agent; report mode by default, `--apply` enables D: downloads, extraction and oldest-completed cleanup with a 100 GiB reserve.
 - `barco_ingest.py`, `ingest_report.py` -> queue/torrent/DCP report with opt-in Storage scanning by per-workstation `storage_source_label` (FTP NEW PC or FTP PC). No import or player commands. Scan only when queue and torrents are idle; live mail downloads/cleanup require fresh idle checks. Unknown/busy queues fail closed.
 - `ingest_report_config.example.json`, `start_ingest_report.ps1`, `Start Ingest Report.cmd` -> separate qBittorrent/Barco report pilot (no IMAP credentials needed); copy to ignored `ingest_report_config.json` on workstation.
+- Ingest report Chrome is visible by default (`browser_headless: false`); page/queue waits are 60 seconds. Local failure screenshots: `automation_artifacts/ingest_report/ingest_error_*.png`. Mail checks remain headless by default.
 - `mail_agent_config.example.json` -> non-secret Lukoyanov pilot template; copy to ignored `mail_agent_config.json` on the workstation.
 - `Configure Mail Agent.cmd`, `configure_mail_agent.ps1` -> interactive Windows setup for mail and qBittorrent credentials in user environment variables.
 - `Start Mail Agent Report.cmd`, `Start Mail Agent Live.cmd`, `start_mail_agent.ps1` -> Windows launchers for hourly report/live processing.

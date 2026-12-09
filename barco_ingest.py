@@ -2,6 +2,8 @@
 from contextlib import contextmanager
 from datetime import datetime, timezone
 import os
+import logging
+from pathlib import Path
 import time
 from urllib.parse import urlsplit
 
@@ -14,6 +16,21 @@ from barco_player_control import build_driver, login, DEFAULT_BARCO_URL
 
 COUNTERS = ('pending', 'running', 'completed', 'failed', 'canceled', 'blocked')
 BUSY = ('pending', 'running', 'blocked')
+
+
+def capture_error(driver):
+    """Keep local visual diagnostics without exporting HTML or FTP credentials."""
+    try:
+        directory = Path(__file__).resolve().parent / 'automation_artifacts' / 'ingest_report'
+        directory.mkdir(parents=True, exist_ok=True)
+        name = 'ingest_error_' + datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S_%fZ') + '.png'
+        path = directory / name
+        if driver.save_screenshot(str(path)):
+            logging.getLogger(__name__).warning('Скриншот ошибки Ingest: %s', path)
+            return path
+    except Exception as error:
+        logging.getLogger(__name__).warning('Скриншот Ingest не сохранён (%s)', type(error).__name__)
+    return None
 
 
 class IngestUnavailable(ValueError):
@@ -178,8 +195,9 @@ return {counts, state_names: stateNames, jobs, loading, counters_verified: count
                 return False
             return value if time.monotonic() - stable['since'] >= 2 else False
         try:
-            return WebDriverWait(self.driver, 20, poll_frequency=0.5).until(ready)
+            return WebDriverWait(self.driver, 60, poll_frequency=0.5).until(ready)
         except Exception:
+            capture_error(self.driver)
             raise IngestUnavailable('Очередь Ingest не подтвердилась; скачивание отложено. '
                                     + stable['reason']) from None
 
@@ -289,8 +307,8 @@ def open_ingest(config):
     try:
         try:
             url = projector_url(config)
-            driver = build_driver(headless=True)
-            driver.set_page_load_timeout(30)
+            driver = build_driver(headless=config.get('browser_headless', True))
+            driver.set_page_load_timeout(60)
             login(driver, url)
             driver.get(url + '/#sms/ingest')
             inspector = IngestInspector(driver)
@@ -300,6 +318,10 @@ def open_ingest(config):
         except Exception:
             raise IngestUnavailable('Barco недоступен для проверки Ingest; скачивание отложено') from None
         yield inspector
+    except Exception:
+        if driver is not None:
+            capture_error(driver)
+        raise
     finally:
         if driver is not None:
             try:

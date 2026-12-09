@@ -55,6 +55,9 @@ def load_config(path):
     interval = value.setdefault('interval_seconds', 60)
     if type(interval) is not int or not 30 <= interval <= 3600:
         raise ValueError('Invalid report interval')
+    value.setdefault('browser_headless', False)
+    if type(value['browser_headless']) is not bool:
+        raise ValueError('Invalid browser_headless setting')
     value.setdefault('scan_storage', False)
     if type(value['scan_storage']) is not bool:
         raise ValueError('Invalid scan_storage setting')

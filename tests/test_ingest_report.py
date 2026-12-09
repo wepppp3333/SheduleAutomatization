@@ -99,12 +99,26 @@ class QueueTests(unittest.TestCase):
 
     def test_browser_closed_after_failed_setup(self):
         driver = Mock()
-        with patch('barco_ingest.build_driver', return_value=driver), \
+        with patch('barco_ingest.build_driver', return_value=driver) as build, \
              patch('barco_ingest.login'), \
+             patch('barco_ingest.capture_error') as capture, \
              patch.object(IngestInspector, 'wait_ready', side_effect=IngestUnavailable('unavailable')):
             with self.assertRaises(IngestUnavailable):
-                with open_ingest({}): pass
+                with open_ingest({'browser_headless': False}): pass
+        build.assert_called_once_with(headless=False)
+        driver.set_page_load_timeout.assert_called_once_with(60)
+        capture.assert_called_once_with(driver)
         driver.quit.assert_called_once()
+
+    def test_queue_timeout_waits_sixty_seconds_and_captures_error(self):
+        inspector = IngestInspector(Mock())
+        with patch('barco_ingest.WebDriverWait') as wait, \
+             patch('barco_ingest.capture_error') as capture:
+            wait.return_value.until.side_effect = TimeoutError()
+            with self.assertRaises(IngestUnavailable):
+                inspector.wait_ready()
+        wait.assert_called_once_with(inspector.driver, 60, poll_frequency=0.5)
+        capture.assert_called_once_with(inspector.driver)
 
     def test_body_error_is_not_mislabeled_as_connection_error(self):
         driver = Mock()

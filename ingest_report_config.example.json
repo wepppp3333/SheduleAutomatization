@@ -7,6 +7,7 @@
   "projector_url": "https://192.168.100.2:43744",
   "projector_url_env": "BARCO_URL",
   "interval_seconds": 60,
+  "browser_headless": false,
   "scan_storage": true,
   "storage_source_label": "FTP NEW PC",
   "storage_scan_interval_seconds": 300
