@@ -28,6 +28,27 @@ def snapshot(state=None):
 
 
 class QueueTests(unittest.TestCase):
+    def test_dashboard_redirect_recovered_by_ingest_navigation_only(self):
+        driver = Mock()
+        link, container = Mock(), Mock()
+        driver.find_elements.side_effect = [[], [], [link], [container], [container]]
+        inspector = IngestInspector(driver)
+        value = snapshot('completed')
+
+        def poll(callback):
+            self.assertFalse(callback(driver))
+            self.assertFalse(callback(driver))
+            return callback(driver)
+
+        with patch('barco_ingest.WebDriverWait') as wait, \
+             patch.object(inspector, 'snapshot', return_value=value), \
+             patch('barco_ingest.time.monotonic', side_effect=[10, 13]):
+            wait.return_value.until.side_effect = poll
+            self.assertEqual(inspector.wait_ready(), value)
+        link.click.assert_called_once()
+        self.assertIn("a[href$='#sms/ingest']", [call.args[1] for call in driver.find_elements.call_args_list])
+        driver.find_element.assert_not_called()
+
     def test_snapshot_reports_missing_counter_without_dumping_dom(self):
         driver = Mock()
         driver.execute_script.return_value = {

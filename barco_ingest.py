@@ -173,10 +173,22 @@ return {counts, state_names: stateNames, jobs, loading, counters_verified: count
                     stable['reason'] = 'Контейнер ingestContent не виден; ожидается вкладка Ingest jobs'
                     tabs = self.driver.find_elements(
                         By.CSS_SELECTOR, "a[href='#tabs-ingestview']")
+                    selected_tab = False
                     for tab in tabs:
                         if tab.is_displayed() and tab.is_enabled():
                             tab.click()
+                            selected_tab = True
                             break
+                    if not selected_tab:
+                        # Login may finish by redirecting to Dashboard after driver.get().
+                        # Follow only the navigation link, never an import control.
+                        links = self.driver.find_elements(
+                            By.CSS_SELECTOR, "a[href$='#sms/ingest']")
+                        for link in links:
+                            if link.is_displayed() and link.is_enabled():
+                                link.click()
+                                stable['reason'] = 'Нажат пункт меню Ingest; ожидается очередь'
+                                break
                     stable['signature'] = None
                     return False
                 value = self.snapshot()
