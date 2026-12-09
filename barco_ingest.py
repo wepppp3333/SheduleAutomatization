@@ -142,6 +142,17 @@ return {counts, state_names: stateNames, jobs, loading, counters_verified: count
         stable = {'signature': None, 'since': 0}
         def ready(_):
             try:
+                # Barco can restore Storage instead of the queue after navigation.
+                containers = self.driver.find_elements(By.ID, 'ingestContent')
+                if not any(element.is_displayed() for element in containers):
+                    tabs = self.driver.find_elements(
+                        By.CSS_SELECTOR, "a[href='#tabs-ingestview']")
+                    for tab in tabs:
+                        if tab.is_displayed() and tab.is_enabled():
+                            tab.click()
+                            break
+                    stable['signature'] = None
+                    return False
                 value = self.snapshot()
             except IngestUnavailable:
                 stable['signature'] = None

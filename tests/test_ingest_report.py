@@ -28,6 +28,27 @@ def snapshot(state=None):
 
 
 class QueueTests(unittest.TestCase):
+    def test_wait_ready_selects_jobs_tab_when_storage_is_restored(self):
+        driver = Mock()
+        container = Mock()
+        tab = Mock()
+        driver.find_elements.side_effect = [[], [tab], [container], [container]]
+        inspector = IngestInspector(driver)
+        value = snapshot('completed')
+
+        def poll(callback):
+            self.assertFalse(callback(driver))
+            self.assertFalse(callback(driver))
+            return callback(driver)
+
+        with patch('barco_ingest.WebDriverWait') as wait, \
+             patch.object(inspector, 'snapshot', return_value=value), \
+             patch('barco_ingest.time.monotonic', side_effect=[10, 13]):
+            wait.return_value.until.side_effect = poll
+            self.assertEqual(inspector.wait_ready(), value)
+        tab.click.assert_called_once()
+        driver.refresh.assert_not_called()
+
     def test_empty_ui_not_used_as_idle_permit(self):
         with self.assertRaises(IngestUnavailable): require_idle(snapshot())
 

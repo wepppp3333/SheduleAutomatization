@@ -3,7 +3,7 @@
   "qbit_url": "http://127.0.0.1:8081",
   "qbit_username_env": "LUKOYANOV_QBITTORRENT_USERNAME",
   "qbit_password_env": "LUKOYANOV_QBITTORRENT_PASSWORD",
-  "films_dir": "D:\\films",
+  "films_dir": "D:\\",
   "projector_url": "https://192.168.100.2:43744",
   "projector_url_env": "BARCO_URL",
   "interval_seconds": 60,
