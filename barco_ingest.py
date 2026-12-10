@@ -1,4 +1,4 @@
-"""Barco queue inspection and explicitly enabled Storage scans; never imports."""
+"""Barco inspection/scanning plus an explicit single-CPL importer primitive."""
 from contextlib import contextmanager
 from datetime import datetime, timezone
 import os
@@ -352,7 +352,7 @@ return lock ? lock.classList.contains('lockAppRed') : null;
         self.driver.find_element(By.ID, 'lockApp').click()
         WebDriverWait(self.driver, 10).until(lambda _: self.panel_locked() == target)
 
-    def scan_storage(self, source='FTP NEW PC', timeout=120):
+    def scan_storage(self, source='FTP NEW PC', timeout=120, leave_open=False):
         """One scan only, never touch an Ingest or Open in player control."""
         if not isinstance(source, str) or not source.strip() or source.strip() in ('Select a source', '--- All locations ---'):
             raise IngestUnavailable('Для сканирования нужен конкретный FTP-источник')
@@ -401,6 +401,8 @@ return lock ? lock.classList.contains('lockAppRed') : null;
                 return value if time.monotonic() - stable['since'] >= 2 else False
             result = WebDriverWait(self.driver, timeout, poll_frequency=0.1).until(completed)
             result['observed_at'] = datetime.now(timezone.utc).isoformat()
+            if leave_open:
+                return result
             self.driver.find_element(By.CSS_SELECTOR, "a[href='#tabs-ingestview']").click()
             self.wait_ready()
             self.require_idle()
@@ -409,6 +411,59 @@ return lock ? lock.classList.contains('lockAppRed') : null;
             raise
         except Exception:
             raise IngestUnavailable('Завершение сканирования Storage не подтверждено') from None
+        finally:
+            if original_lock:
+                self.set_panel_locked(True)
+
+    def submit_cpl(self, source, cpl_id, before_click):
+        """Explicit importer only. One native click; never retry an uncertain submission."""
+        from uuid import UUID
+        target = str(UUID(cpl_id.casefold().removeprefix('urn:uuid:')))
+        scanned = self.scan_storage(source=source, leave_open=True)
+        matches = [item for item in scanned['items'] if item['kind'] == 'cpl'
+                   and item['item_id'].casefold().removeprefix('urn:uuid:') == target]
+        if len(matches) != 1:
+            raise IngestUnavailable('CPL не найден однозначно в свежем Storage')
+        self.click_queue_navigation(self.driver.find_element(
+            By.CSS_SELECTOR, "a[href='#tabs-ingestview']"))
+        self.wait_ready()
+        queue = require_idle(self.snapshot())
+        old_ids = {job['job_id'] for job in queue['jobs']}
+        self.driver.find_element(By.CSS_SELECTOR, "a[href='#tabs-storageview']").click()
+        WebDriverWait(self.driver, 60).until(lambda _: self.storage_snapshot())
+        original_lock = self.panel_locked()
+        try:
+            if original_lock:
+                self.set_panel_locked(False)
+            current = self.storage_snapshot()
+            if current['source'] != source or current['scanning'] or current['error']:
+                raise IngestUnavailable('Storage изменился перед импортом')
+            rows = self.driver.find_elements(By.CSS_SELECTOR, '#scanContent .rowItem')
+            rows = [row for row in rows if (row.get_attribute('id') or '').startswith('cplRow')
+                    and (row.get_attribute('data-itemid') or '').casefold().removeprefix('urn:uuid:') == target]
+            if len(rows) != 1:
+                raise IngestUnavailable('Строка CPL неоднозначна; импорт запрещён')
+            buttons = rows[0].find_elements(By.CSS_SELECTOR, '.btnIngest')
+            if (len(buttons) != 1 or not buttons[0].is_displayed()
+                    or not buttons[0].is_enabled()
+                    or 'disabled' in (buttons[0].get_attribute('class') or '').split()):
+                raise IngestUnavailable('Кнопка импорта выбранного CPL недоступна')
+            before_click()  # Persist intent and re-check torrents BEFORE the only mutation.
+            buttons[0].click()
+            self.click_queue_navigation(self.driver.find_element(
+                By.CSS_SELECTOR, "a[href='#tabs-ingestview']"))
+            self.wait_ready()
+            def accepted(_):
+                queue = self.snapshot()
+                jobs = [job for job in queue['jobs'] if job['job_id'] not in old_ids
+                        and job['item_id'].casefold().removeprefix('urn:uuid:') == target]
+                if len(jobs) > 1:
+                    raise IngestUnavailable('Обнаружено несколько новых задач; требуется ручная проверка')
+                return jobs[0] if jobs else False
+            return WebDriverWait(self.driver, 60, poll_frequency=0.5).until(accepted)
+        except Exception:
+            capture_error(self.driver)
+            raise
         finally:
             if original_lock:
                 self.set_panel_locked(True)

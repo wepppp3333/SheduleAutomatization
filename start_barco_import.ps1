@@ -1,0 +1,18 @@
+param([Parameter(Mandatory=$true)][string]$CplId, [switch]$Apply)
+$ErrorActionPreference = "Stop"
+Set-Location $PSScriptRoot
+$configPath = Join-Path $PSScriptRoot "ingest_report_config.json"
+if (-not (Test-Path $configPath)) { throw "Configure ingest_report_config.json first." }
+$config = Get-Content $configPath -Raw -Encoding UTF8 | ConvertFrom-Json
+foreach ($name in @($config.qbit_username_env, $config.qbit_password_env, "BARCO_USERNAME", "BARCO_PASSWORD", "BARCO_URL")) {
+    if (-not $name -or $name -notmatch '^[A-Z][A-Z0-9_]+$') { throw "Invalid environment variable name." }
+    if (-not [Environment]::GetEnvironmentVariable($name, "Process")) {
+        $value = [Environment]::GetEnvironmentVariable($name, "User")
+        if ($value) { [Environment]::SetEnvironmentVariable($name, $value, "Process") }
+    }
+}
+if ($Apply -and $config.import_enabled -ne $true) { throw "Live import is disabled in config." }
+$arguments = @("barco_import.py", "--config", $configPath, "--cpl-id", $CplId)
+if ($Apply) { $arguments += "--apply" }
+py @arguments
+exit $LASTEXITCODE

@@ -59,6 +59,9 @@ def load_config(path):
     reserve = value.setdefault('projector_reserve_gib', 100)
     if type(reserve) is not int or reserve < 0:
         raise ValueError('projector_reserve_gib must be a non-negative integer')
+    value.setdefault('import_enabled', False)
+    if type(value['import_enabled']) is not bool:
+        raise ValueError('import_enabled must be boolean')
     value.setdefault('browser_headless', False)
     if type(value['browser_headless']) is not bool:
         raise ValueError('Invalid browser_headless setting')
