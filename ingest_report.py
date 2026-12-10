@@ -56,6 +56,9 @@ def load_config(path):
     interval = value.setdefault('interval_seconds', 60)
     if type(interval) is not int or not 30 <= interval <= 3600:
         raise ValueError('Invalid report interval')
+    reserve = value.setdefault('projector_reserve_gib', 100)
+    if type(reserve) is not int or reserve < 0:
+        raise ValueError('projector_reserve_gib must be a non-negative integer')
     value.setdefault('browser_headless', False)
     if type(value['browser_headless']) is not bool:
         raise ValueError('Invalid browser_headless setting')
@@ -405,7 +408,8 @@ def run_once(config, scan_cache=None):
                     report = build_report(qbit, Path(config['films_dir']), snapshot, config['cinema'])
                     report['storage_reason'] = str(error)
                 try:
-                    annotate_content_space(report, inspector.content_and_space())
+                    annotate_content_space(report, inspector.content_and_space(),
+                                           reserve_gib=config.get('projector_reserve_gib', 100))
                 except IngestUnavailable as error:
                     report['content_space_reason'] = str(error)
                 return report

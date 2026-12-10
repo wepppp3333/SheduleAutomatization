@@ -162,6 +162,13 @@ class ReportScanTests(unittest.TestCase):
         self.qbit.add.assert_not_called()
         self.qbit.delete.assert_not_called()
 
+    def test_report_uses_projector_reserve_not_mail_disk_reserve(self):
+        self.config.update(projector_reserve_gib=25, reserve_gib=100)
+        result = self.run_report()
+        self.assertEqual(result['projector_space']['reserve_bytes'], 25 * 2**30)
+        self.qbit.add.assert_not_called()
+        self.qbit.delete.assert_not_called()
+
     def test_running_ingest_or_active_torrent_skips_scan(self):
         self.inspector.snapshot.return_value = snapshot('running')
         self.assertFalse(self.run_report()['storage_scanned'])

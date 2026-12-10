@@ -6,6 +6,7 @@
   "films_dir": "D:\\",
   "projector_url": "https://192.168.100.2:43744",
   "projector_url_env": "BARCO_URL",
+  "projector_reserve_gib": 100,
   "interval_seconds": 60,
   "browser_headless": false,
   "scan_storage": true,

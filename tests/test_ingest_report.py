@@ -29,6 +29,31 @@ def snapshot(state=None):
 
 
 class QueueTests(unittest.TestCase):
+    def test_projector_reserve_config_default_and_validation(self):
+        config = dict(cinema='Test', qbit_url='http://127.0.0.1:8081',
+                      qbit_username_env='USER', qbit_password_env='PASS', films_dir='D:/')
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'config.json'
+            path.write_text(json.dumps(config))
+            self.assertEqual(report.load_config(path)['projector_reserve_gib'], 100)
+            for value in (0, 25, 100):
+                path.write_text(json.dumps(dict(config, projector_reserve_gib=value)))
+                self.assertEqual(report.load_config(path)['projector_reserve_gib'], value)
+            for value in (-1, True, None, '25', 25.5):
+                path.write_text(json.dumps(dict(config, projector_reserve_gib=value)))
+                with self.subTest(value=value), self.assertRaises(ValueError):
+                    report.load_config(path)
+
+    def test_projector_reserve_is_independent_of_download_reserve(self):
+        observation = {'content': {'items': ['other'], 'complete': True}, 'free_text': '265.23 GB'}
+        statuses = []
+        for reserve in (25, 100):
+            value = {'packages': [{'compositions': [{'cpl_id': 'abc'}], 'local_bytes': 202 * 2**30}]}
+            report.annotate_content_space(value, observation, reserve_gib=reserve)
+            self.assertEqual(value['projector_space']['reserve_bytes'], reserve * 2**30)
+            statuses.append(value['projector_space']['status'])
+        self.assertEqual(statuses, ['sufficient_estimate', 'insufficient_estimate'])
+
     def test_dashboard_disk_placeholders_are_not_measurements(self):
         self.assertFalse(disk_values_ready('0 GB', '0 GB'))
         self.assertFalse(disk_values_ready('265 GB', ''))
