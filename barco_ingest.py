@@ -84,8 +84,26 @@ def validate_snapshot(snapshot):
         ids.add(job['job_id'])
         actual[job['state']] += 1
     if actual != counts:
-        raise IngestUnavailable('Счётчики и задачи Ingest не совпадают; скачивание отложено')
+        raise IngestUnavailable('Счётчики и задачи Ingest не совпадают; скачивание отложено. '
+                                f'Счётчики: {counts}; состояния строк: {actual}')
     return snapshot
+
+
+def reconcile_single_busy_job(value):
+    """One visible task can inherit a verified busy counter, never an idle state."""
+    if not isinstance(value, dict) or value.get('counters_verified') is not True:
+        return value
+    counts, jobs = value.get('counts'), value.get('jobs')
+    if (not isinstance(counts, dict) or set(counts) != set(COUNTERS)
+            or any(type(count) is not int or count < 0 for count in counts.values())
+            or sum(counts.values()) != 1 or not isinstance(jobs, list) or len(jobs) != 1
+            or not isinstance(jobs[0], dict) or jobs[0].get('state') not in COUNTERS):
+        return value
+    busy = next((state for state in BUSY if counts[state] == 1), None)
+    if busy and jobs[0]['state'] != busy:
+        job = dict(jobs[0], state=busy, reported_state=jobs[0]['state'], state_source='single_busy_counter')
+        return dict(value, jobs=[job])
+    return value
 
 
 def require_idle(snapshot):
@@ -174,7 +192,7 @@ return {counts, state_names: stateNames, jobs, loading, counters_verified: count
                 counter = raw.get('counter')
                 suffix = ': ' + counter if counter in COUNTERS else ''
                 raise IngestUnavailable('Диагностика Ingest: ' + raw['inspection_error'] + suffix)
-            snapshot = validate_snapshot(raw)
+            snapshot = validate_snapshot(reconcile_single_busy_job(raw))
             snapshot['observed_at'] = datetime.now(timezone.utc).isoformat()
             return snapshot
         except IngestUnavailable:

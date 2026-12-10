@@ -12,7 +12,8 @@ from fastapi.testclient import TestClient
 import automation_server as api
 
 from barco_ingest import (COUNTERS, IngestBusy, IngestInspector, IngestUnavailable,
-                          disk_values_ready, open_ingest, require_idle, validate_snapshot)
+                          disk_values_ready, open_ingest, reconcile_single_busy_job,
+                          require_idle, validate_snapshot)
 import ingest_report as report
 from mail_agent import Agent, Store, ensure_space
 from test_mail_agent import email, torrent
@@ -29,6 +30,35 @@ def snapshot(state=None):
 
 
 class QueueTests(unittest.TestCase):
+    def test_single_running_counter_can_correct_stale_pending_row(self):
+        value = snapshot('running')
+        value['counters_verified'] = True
+        value['jobs'][0]['state'] = 'pending'
+        driver = Mock()
+        driver.execute_script.return_value = value
+        result = IngestInspector(driver).snapshot()
+        self.assertEqual(result['jobs'][0]['state'], 'running')
+        self.assertEqual(result['jobs'][0]['reported_state'], 'pending')
+        with self.assertRaises(IngestBusy): require_idle(result)
+        self.assertEqual(value['jobs'][0]['state'], 'pending')
+
+    def test_counter_reconciliation_never_turns_busy_into_idle(self):
+        value = snapshot('completed')
+        value['counters_verified'] = True
+        value['jobs'][0]['state'] = 'running'
+        with self.assertRaises(IngestUnavailable):
+            validate_snapshot(reconcile_single_busy_job(value))
+
+    def test_ambiguous_or_unverified_row_states_are_not_inferred(self):
+        value = snapshot('running')
+        value.update(counters_verified=False)
+        value['jobs'][0]['state'] = 'pending'
+        with self.assertRaises(IngestUnavailable): validate_snapshot(reconcile_single_busy_job(value))
+        value['counters_verified'] = True
+        value['counts']['completed'] = 1
+        value['jobs'].append(dict(job_id='other', item_id='other', state='pending'))
+        with self.assertRaises(IngestUnavailable): validate_snapshot(reconcile_single_busy_job(value))
+
     def test_projector_reserve_config_default_and_validation(self):
         config = dict(cinema='Test', qbit_url='http://127.0.0.1:8081',
                       qbit_username_env='USER', qbit_password_env='PASS', films_dir='D:/')
