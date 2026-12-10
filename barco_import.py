@@ -123,12 +123,9 @@ def import_one(config, cpl_id, journal_path=None, timeout=21600):
                 journal.record(key, 'accepted', cpl_id=target, job_id=job['job_id'])
                 deadline = time.monotonic() + timeout
                 while True:
-                    snapshot = inspector.snapshot()
-                    jobs = [item for item in snapshot['jobs'] if item['job_id'] == job['job_id']
-                            and identity(item['item_id']) == target]
-                    if len(jobs) != 1:
-                        raise IngestUnavailable('Задача импорта потеряна; повтор запрещён')
-                    state = jobs[0]['state']
+                    current = inspector.wait_for_job(target, job_id=job['job_id'],
+                        timeout=max(.1, min(60, deadline - time.monotonic())))
+                    state = current['state']
                     if state in ('failed', 'canceled', 'blocked'):
                         journal.record(key, state, cpl_id=target, job_id=job['job_id'])
                         raise IngestUnavailable('Импорт остановлен: ' + state)

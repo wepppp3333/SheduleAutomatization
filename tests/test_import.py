@@ -56,6 +56,60 @@ class CandidateTests(unittest.TestCase):
 
 
 class SubmissionTests(unittest.TestCase):
+    def test_wait_for_job_retries_counter_race_and_missing_row(self):
+        driver = Mock()
+        inspector = IngestInspector(driver)
+        job = dict(job_id='new', item_id=CPL, state='running')
+        frames = [IngestUnavailable('Счётчики и задачи Ingest не совпадают'),
+                  dict(jobs=[]), dict(jobs=[job])]
+        def poll(callback):
+            self.assertFalse(callback(driver))
+            self.assertFalse(callback(driver))
+            return callback(driver)
+        with patch.object(inspector, 'snapshot', side_effect=frames), \
+             patch('barco_ingest.WebDriverWait') as wait:
+            wait.return_value.until.side_effect = poll
+            self.assertEqual(inspector.wait_for_job(CPL, excluded_ids={'old'}), job)
+        driver.find_element.assert_not_called()
+        driver.execute_script.assert_not_called()
+
+    def test_wait_for_job_does_not_accept_old_or_other_cpl(self):
+        driver = Mock()
+        inspector = IngestInspector(driver)
+        def poll(callback):
+            self.assertFalse(callback(driver))
+            raise TimeoutError()
+        with patch.object(inspector, 'snapshot', return_value=dict(jobs=[
+                 dict(job_id='old', item_id=CPL, state='completed'),
+                 dict(job_id='new', item_id='other', state='running')])), \
+             patch('barco_ingest.capture_error'), patch('barco_ingest.WebDriverWait') as wait:
+            wait.return_value.until.side_effect = poll
+            with self.assertRaises(IngestUnavailable):
+                inspector.wait_for_job(CPL, excluded_ids={'old'})
+        driver.find_element.assert_not_called()
+
+    def test_persistent_mismatch_times_out_without_mutation(self):
+        driver = Mock()
+        inspector = IngestInspector(driver)
+        def poll(callback):
+            for _ in range(3): self.assertFalse(callback(driver))
+            raise TimeoutError()
+        with patch.object(inspector, 'snapshot', side_effect=IngestUnavailable('counter mismatch')), \
+             patch('barco_ingest.capture_error'), patch('barco_ingest.WebDriverWait') as wait:
+            wait.return_value.until.side_effect = poll
+            with self.assertRaisesRegex(IngestUnavailable, 'повторный импорт запрещён'):
+                inspector.wait_for_job(CPL, job_id='new')
+        driver.find_element.assert_not_called()
+
+    def test_ambiguous_jobs_fail_closed(self):
+        driver = Mock()
+        inspector = IngestInspector(driver)
+        with patch.object(inspector, 'snapshot', return_value=dict(jobs=[
+                 dict(job_id='a', item_id=CPL), dict(job_id='b', item_id=CPL)])), \
+             patch('barco_ingest.WebDriverWait') as wait:
+            wait.return_value.until.side_effect = lambda callback: callback(driver)
+            with self.assertRaises(IngestUnavailable): inspector.wait_for_job(CPL)
+
     def setup_driver(self):
         driver, row, button = Mock(), Mock(), Mock()
         driver.find_elements.return_value = [row]
@@ -128,6 +182,7 @@ class ImportTests(unittest.TestCase):
         self.inspector.content_and_space.return_value = {'content': {'items': [CPL]}}
         self.job = dict(job_id='new', item_id=CPL, state='completed')
         self.inspector.snapshot.return_value = dict(jobs=[self.job])
+        self.inspector.wait_for_job.side_effect = lambda *a, **k: self.job
         self.inspector.submit_cpl.side_effect = lambda source, target, guard: (guard(), self.job)[1]
 
     def run_import(self):
@@ -152,6 +207,7 @@ class ImportTests(unittest.TestCase):
         self.inspector.submit_cpl.assert_called_once()
         self.qbit.add.assert_not_called()
         self.qbit.delete.assert_not_called()
+        self.inspector.wait_for_job.assert_called_once()
 
     def test_repeat_is_blocked_by_durable_journal(self):
         self.run_import()

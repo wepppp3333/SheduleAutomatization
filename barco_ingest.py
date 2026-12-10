@@ -261,6 +261,39 @@ return {source: select.selectedOptions[0]?.textContent.trim(),
             raise IngestUnavailable('Не удалось прочитать Storage')
         return result
 
+    def wait_for_job(self, cpl_id, job_id=None, excluded_ids=(), timeout=60):
+        """Observe only: tolerate asynchronous counters/rows, never resubmit a job."""
+        target = cpl_id.casefold().removeprefix('urn:uuid:')
+        last_reason = {'value': 'Задача ещё не появилась в очереди', 'logged': False}
+        def observed(_):
+            try:
+                queue = self.snapshot()
+            except IngestUnavailable as error:
+                last_reason['value'] = str(error)
+                if not last_reason['logged']:
+                    logging.getLogger(__name__).info(
+                        'Ожидаем согласованного обновления Ingest; повторный клик не выполняется')
+                    last_reason['logged'] = True
+                return False
+            jobs = [job for job in queue['jobs']
+                    if job['job_id'] not in excluded_ids
+                    and (job_id is None or job['job_id'] == job_id)
+                    and job.get('item_id', '').casefold().removeprefix('urn:uuid:') == target]
+            if len(jobs) > 1:
+                raise IngestUnavailable('Несколько задач для CPL; требуется ручная проверка, повтор запрещён')
+            if not jobs:
+                last_reason['value'] = 'Задача временно отсутствует в списке Ingest'
+                return False
+            return jobs[0]
+        try:
+            return WebDriverWait(self.driver, timeout, poll_frequency=0.5).until(observed)
+        except IngestUnavailable:
+            raise
+        except Exception:
+            capture_error(self.driver)
+            raise IngestUnavailable('Задача Ingest не подтвердилась за время ожидания; '
+                                    'повторный импорт запрещён. ' + last_reason['value']) from None
+
     def content_and_space(self):
         """Read Content/Clips and Dashboard only; never select a film or import."""
         def navigate(href, marker):
@@ -453,14 +486,7 @@ return lock ? lock.classList.contains('lockAppRed') : null;
             self.click_queue_navigation(self.driver.find_element(
                 By.CSS_SELECTOR, "a[href='#tabs-ingestview']"))
             self.wait_ready()
-            def accepted(_):
-                queue = self.snapshot()
-                jobs = [job for job in queue['jobs'] if job['job_id'] not in old_ids
-                        and job['item_id'].casefold().removeprefix('urn:uuid:') == target]
-                if len(jobs) > 1:
-                    raise IngestUnavailable('Обнаружено несколько новых задач; требуется ручная проверка')
-                return jobs[0] if jobs else False
-            return WebDriverWait(self.driver, 60, poll_frequency=0.5).until(accepted)
+            return self.wait_for_job(target, excluded_ids=old_ids)
         except Exception:
             capture_error(self.driver)
             raise
