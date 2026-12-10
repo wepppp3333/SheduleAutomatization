@@ -139,6 +139,24 @@ def require_idle(snapshot):
     return snapshot
 
 
+def require_batch_queue(snapshot, baseline_ids, own_ids):
+    validate_snapshot(snapshot)
+    ids = {job['job_id'] for job in snapshot['jobs']}
+    if not ids:
+        require_idle(snapshot)
+    if ids - baseline_ids - own_ids or not own_ids.issubset(ids):
+        raise IngestUnavailable('Очередь изменена вне текущего набора; постановка остановлена')
+    for job in snapshot['jobs']:
+        if job['job_id'] in own_ids:
+            if job['state'] not in ('pending', 'running', 'completed'):
+                raise IngestUnavailable('Задача текущего набора остановлена; дальнейшая постановка запрещена')
+        elif job['state'] in BUSY:
+            raise IngestBusy('В очереди появилась чужая активная задача')
+    if snapshot.get('counters_verified', True) is not True:
+        raise IngestUnavailable('Счётчики очереди набора не подтверждены')
+    return snapshot
+
+
 class IngestInspector:
     def __init__(self, driver):
         self.driver = driver
@@ -546,6 +564,55 @@ return lock ? lock.classList.contains('lockAppRed') : null;
                 raise IngestUnavailable('Кнопка импорта выбранного CPL недоступна')
             before_click()  # Persist intent and re-check torrents BEFORE the only mutation.
             buttons[0].click()
+            self.click_queue_navigation(self.driver.find_element(
+                By.CSS_SELECTOR, "a[href='#tabs-ingestview']"))
+            self.wait_ready()
+            return self.wait_for_job(target, excluded_ids=old_ids)
+        except Exception:
+            capture_error(self.driver)
+            raise
+        finally:
+            if original_lock:
+                self.set_panel_locked(True)
+
+    def submit_cached_cpl(self, source, cpl_id, before_click, baseline_ids, own_ids):
+        """One item of an already checked batch. Never refresh or scan Storage here."""
+        from uuid import UUID
+        target = str(UUID(cpl_id.casefold().removeprefix('urn:uuid:')))
+        self.click_queue_navigation(self.driver.find_element(
+            By.CSS_SELECTOR, "a[href='#tabs-ingestview']"))
+        require_batch_queue(self.wait_ready(), set(baseline_ids), set(own_ids))
+        self.driver.find_element(By.CSS_SELECTOR, "a[href='#tabs-storageview']").click()
+        WebDriverWait(self.driver, 60).until(lambda _: self.storage_snapshot())
+        original_lock = self.panel_locked()
+        try:
+            if original_lock:
+                self.set_panel_locked(False)
+            def cached_button():
+                current = self.storage_snapshot()
+                if current['source'] != source or current['scanning'] or current['error']:
+                    raise IngestUnavailable('Storage изменился после общего сканирования')
+                rows = [row for row in self.driver.find_elements(By.CSS_SELECTOR, '#scanContent .rowItem')
+                        if (row.get_attribute('id') or '').startswith('cplRow')
+                        and (row.get_attribute('data-itemid') or '').casefold().removeprefix('urn:uuid:') == target]
+                if len(rows) != 1:
+                    raise IngestUnavailable('CPL отсутствует или неоднозначен в отсканированном списке')
+                buttons = rows[0].find_elements(By.CSS_SELECTOR, '.btnIngest')
+                if (len(buttons) != 1 or not buttons[0].is_displayed() or not buttons[0].is_enabled()
+                        or 'disabled' in (buttons[0].get_attribute('class') or '').split()):
+                    raise IngestUnavailable('Кнопка импорта пакета недоступна')
+                return buttons[0]
+            cached_button()
+            before_click()
+            # File checks/network IO above can take time. Recheck queue afterwards,
+            # then re-query the cached row rather than clicking a stale element.
+            self.click_queue_navigation(self.driver.find_element(
+                By.CSS_SELECTOR, "a[href='#tabs-ingestview']"))
+            queue = require_batch_queue(self.wait_ready(), set(baseline_ids), set(own_ids))
+            old_ids = {job['job_id'] for job in queue['jobs']}
+            self.driver.find_element(By.CSS_SELECTOR, "a[href='#tabs-storageview']").click()
+            WebDriverWait(self.driver, 60).until(lambda _: self.storage_snapshot())
+            cached_button().click()
             self.click_queue_navigation(self.driver.find_element(
                 By.CSS_SELECTOR, "a[href='#tabs-ingestview']"))
             self.wait_ready()

@@ -8,6 +8,7 @@
   "projector_url_env": "BARCO_URL",
   "projector_reserve_gib": 100,
   "import_enabled": false,
+  "import_film_groups": {},
   "interval_seconds": 60,
   "browser_headless": false,
   "scan_storage": true,

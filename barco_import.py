@@ -80,17 +80,18 @@ def journal_key(config, target):
     return hashlib.sha256(scope.encode()).hexdigest()
 
 
-def observe_existing(inspector, journal, key, target):
+def observe_existing(inspector, journal, key, target, queue=None, content=None):
     """One read-only reconciliation; never scans Storage or submits another import."""
     entry = journal.entries[key]
     if not isinstance(entry, dict) or identity(entry.get('cpl_id', '')) != target:
         raise IngestUnavailable('Некорректная запись журнала; повтор запрещён')
-    queue = inspector.wait_ready()
+    queue = inspector.wait_ready() if queue is None else queue
     jobs = [job for job in queue['jobs'] if job.get('item_id', '').casefold().removeprefix('urn:uuid:') == target
             and (not entry.get('job_id') or job['job_id'] == entry['job_id'])]
     if len(jobs) > 1:
         raise IngestUnavailable('Несколько задач для записи журнала; повтор запрещён')
     fields = {'cpl_id': target}
+    fields.update({name: entry[name] for name in ('batch_id', 'film', 'folder', 'position') if name in entry})
     if entry.get('job_id'):
         fields['job_id'] = entry['job_id']
     if jobs:
@@ -100,7 +101,7 @@ def observe_existing(inspector, journal, key, target):
             journal.record(key, job['state'], **fields)
             return journal.entries[key]
     # A cleared queue is not proof of failure or completion. Check Content separately.
-    content = inspector.content_and_space()['content']
+    content = inspector.content_and_space()['content'] if content is None else content
     present = target in {identity(item) for item in content['items']}
     fields['content_presence'] = 'present' if present else 'absent' if content.get('complete') is True else 'unknown'
     state = 'completed' if present else 'completed_unverified' if jobs else 'not_found'

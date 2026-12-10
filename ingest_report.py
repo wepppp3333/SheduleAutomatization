@@ -11,6 +11,7 @@ from pathlib import Path
 import sys
 import time
 from urllib.parse import unquote, urlsplit
+from uuid import UUID
 
 from defusedxml import ElementTree as ET
 
@@ -62,6 +63,18 @@ def load_config(path):
     value.setdefault('import_enabled', False)
     if type(value['import_enabled']) is not bool:
         raise ValueError('import_enabled must be boolean')
+    groups = value.setdefault('import_film_groups', {})
+    if not isinstance(groups, dict):
+        raise ValueError('import_film_groups must map CPL UUIDs to film labels')
+    normalised = {}
+    for cpl, label in groups.items():
+        target = str(UUID(cpl.casefold().removeprefix('urn:uuid:')))
+        if not isinstance(label, str) or not label.strip():
+            raise ValueError('Empty import film group')
+        if target in normalised:
+            raise ValueError('Duplicate CPL in import film groups')
+        normalised[target] = label.strip()
+    value['import_film_groups'] = normalised
     value.setdefault('browser_headless', False)
     if type(value['browser_headless']) is not bool:
         raise ValueError('Invalid browser_headless setting')
