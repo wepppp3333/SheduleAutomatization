@@ -182,10 +182,11 @@ class ImportTests(unittest.TestCase):
         self.inspector.content_and_space.return_value = {'content': {'items': [CPL]}}
         self.job = dict(job_id='new', item_id=CPL, state='completed')
         self.inspector.snapshot.return_value = dict(jobs=[self.job])
+        self.inspector.wait_ready.return_value = dict(jobs=[self.job])
         self.inspector.wait_for_job.side_effect = lambda *a, **k: self.job
         self.inspector.submit_cpl.side_effect = lambda source, target, guard: (guard(), self.job)[1]
 
-    def run_import(self):
+    def run_import(self, status=False):
         @contextmanager
         def opened(config): yield self.inspector
         with patch.object(importer, 'ARTIFACTS', self.root / 'report'), \
@@ -194,24 +195,25 @@ class ImportTests(unittest.TestCase):
              patch.object(importer, 'build_report', side_effect=lambda *a: candidate()), \
              patch.object(importer, 'annotate_content_space'), \
              patch.object(importer, 'local_packages', return_value=[deepcopy(candidate()['packages'][0])]):
-            return importer.import_one(self.config, CPL, self.root / 'journal.json', timeout=0)
+            action = importer.check_status if status else importer.import_one
+            return action(self.config, CPL, self.root / 'journal.json')
 
     def test_disabled_gate_never_opens_browser(self):
         self.config['import_enabled'] = False
         with self.assertRaises(IngestUnavailable): self.run_import()
         self.inspector.submit_cpl.assert_not_called()
 
-    def test_one_submission_journal_and_content_confirmation(self):
+    def test_one_submission_records_acceptance_and_exits_without_waiting(self):
         result = self.run_import()
-        self.assertEqual(result['state'], 'completed')
+        self.assertEqual(result['state'], 'accepted')
         self.inspector.submit_cpl.assert_called_once()
         self.qbit.add.assert_not_called()
         self.qbit.delete.assert_not_called()
-        self.inspector.wait_for_job.assert_called_once()
+        self.inspector.wait_for_job.assert_not_called()
 
-    def test_repeat_is_blocked_by_durable_journal(self):
+    def test_repeat_checks_completed_job_without_submitting_again(self):
         self.run_import()
-        with self.assertRaises(IngestUnavailable): self.run_import()
+        self.assertEqual(self.run_import()['state'], 'completed')
         self.inspector.submit_cpl.assert_called_once()
 
     def test_ambiguous_click_result_cannot_be_retried(self):
@@ -222,7 +224,9 @@ class ImportTests(unittest.TestCase):
         with self.assertRaises(TimeoutError): self.run_import()
         journal = importer.Journal(self.root / 'journal.json')
         self.assertEqual(next(iter(journal.entries.values()))['state'], 'submitting')
-        with self.assertRaises(IngestUnavailable): self.run_import()
+        self.inspector.wait_ready.return_value = dict(jobs=[])
+        self.inspector.content_and_space.return_value = {'content': {'items': [], 'complete': True}}
+        self.assertEqual(self.run_import()['state'], 'not_found')
         self.inspector.submit_cpl.assert_called_once()
 
     def test_active_torrents_prevent_submission(self):
@@ -232,18 +236,66 @@ class ImportTests(unittest.TestCase):
 
     def test_completed_job_requires_content_confirmation(self):
         self.inspector.content_and_space.return_value = {'content': {'items': []}}
-        with self.assertRaises(IngestUnavailable): self.run_import()
+        self.run_import()
+        self.assertEqual(self.run_import()['state'], 'completed_unverified')
         entry = next(iter(importer.Journal(self.root / 'journal.json').entries.values()))
-        self.assertEqual(entry['state'], 'accepted')
+        self.assertEqual(entry['state'], 'completed_unverified')
 
     def test_failed_or_blocked_job_stops_without_retry(self):
         for state in ('failed', 'blocked', 'canceled'):
             with self.subTest(state=state):
                 (self.root / 'journal.json').unlink(missing_ok=True)
                 self.job['state'] = state
-                with self.assertRaises(IngestUnavailable): self.run_import()
+                self.run_import()
+                self.assertEqual(self.run_import()['state'], state)
                 entry = next(iter(importer.Journal(self.root / 'journal.json').entries.values()))
                 self.assertEqual(entry['state'], state)
+
+    def test_repeat_observes_running_job_even_when_new_import_disabled(self):
+        self.run_import()
+        self.config['import_enabled'] = False
+        self.job['state'] = 'running'
+        self.assertEqual(self.run_import()['state'], 'running')
+        self.inspector.submit_cpl.assert_called_once()
+        # Only the first invocation performs scans and local preflight.
+        self.inspector.scan_storage.assert_called_once()
+
+    def test_explicit_status_never_uses_qbit_scan_or_submission(self):
+        self.run_import()
+        self.config['import_enabled'] = False
+        self.job['state'] = 'running'
+        self.qbit.reset_mock()
+        self.inspector.scan_storage.reset_mock()
+        self.inspector.submit_cpl.reset_mock()
+        result = self.run_import(status=True)
+        self.assertEqual(result['state'], 'running')
+        self.qbit.all.assert_not_called()
+        self.inspector.scan_storage.assert_not_called()
+        self.inspector.submit_cpl.assert_not_called()
+
+    def test_unknown_queue_preserves_existing_journal(self):
+        self.run_import()
+        self.inspector.wait_ready.side_effect = IngestUnavailable('UI unavailable')
+        with self.assertRaises(IngestUnavailable): self.run_import(status=True)
+        entry = next(iter(importer.Journal(self.root / 'journal.json').entries.values()))
+        self.assertEqual(entry['state'], 'accepted')
+        self.inspector.submit_cpl.assert_called_once()
+
+    def test_deleted_job_is_not_resubmitted(self):
+        self.run_import()
+        self.inspector.wait_ready.return_value = dict(jobs=[])
+        self.inspector.content_and_space.return_value = {'content': {'items': [], 'complete': True}}
+        self.assertEqual(self.run_import()['state'], 'not_found')
+        self.assertEqual(self.run_import()['state'], 'not_found')
+        self.inspector.submit_cpl.assert_called_once()
+
+    def test_status_without_journal_entry_never_connects(self):
+        with patch.object(importer, 'ARTIFACTS', self.root / 'report'), \
+             patch.object(importer, 'open_ingest') as browser, patch.object(importer, 'Qbit') as qbit:
+            result = importer.check_status(self.config, CPL, self.root / 'journal.json')
+        self.assertEqual(result['state'], 'not_submitted')
+        browser.assert_not_called()
+        qbit.assert_not_called()
 
 
 if __name__ == '__main__':

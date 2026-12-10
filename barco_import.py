@@ -7,7 +7,6 @@ import logging
 from logging.handlers import RotatingFileHandler
 import os
 from pathlib import Path
-import time
 from uuid import UUID
 
 from barco_ingest import IngestUnavailable, open_ingest, projector_url, require_idle
@@ -75,18 +74,64 @@ def check_torrents(qbit):
     return torrents
 
 
-def import_one(config, cpl_id, journal_path=None, timeout=21600):
-    """Live entry point. Caller must explicitly opt in; does not retry submissions."""
-    if config.get('import_enabled') is not True:
-        raise IngestUnavailable('Импорт выключен в конфиге')
-    target = identity(cpl_id)
+def journal_key(config, target):
     source = config.get('storage_source_label', 'FTP NEW PC')
     scope = json.dumps([projector_url(config), source, target], separators=(',', ':'))
-    key = hashlib.sha256(scope.encode()).hexdigest()
+    return hashlib.sha256(scope.encode()).hexdigest()
+
+
+def observe_existing(inspector, journal, key, target):
+    """One read-only reconciliation; never scans Storage or submits another import."""
+    entry = journal.entries[key]
+    if not isinstance(entry, dict) or identity(entry.get('cpl_id', '')) != target:
+        raise IngestUnavailable('Некорректная запись журнала; повтор запрещён')
+    queue = inspector.wait_ready()
+    jobs = [job for job in queue['jobs'] if job.get('item_id', '').casefold().removeprefix('urn:uuid:') == target
+            and (not entry.get('job_id') or job['job_id'] == entry['job_id'])]
+    if len(jobs) > 1:
+        raise IngestUnavailable('Несколько задач для записи журнала; повтор запрещён')
+    fields = {'cpl_id': target}
+    if entry.get('job_id'):
+        fields['job_id'] = entry['job_id']
+    if jobs:
+        job = jobs[0]
+        fields['job_id'] = job['job_id']
+        if job['state'] != 'completed':
+            journal.record(key, job['state'], **fields)
+            return journal.entries[key]
+    # A cleared queue is not proof of failure or completion. Check Content separately.
+    content = inspector.content_and_space()['content']
+    present = target in {identity(item) for item in content['items']}
+    fields['content_presence'] = 'present' if present else 'absent' if content.get('complete') is True else 'unknown'
+    state = 'completed' if present else 'completed_unverified' if jobs else 'not_found'
+    fields['previous_state'] = entry['state']
+    journal.record(key, state, **fields)
+    return journal.entries[key]
+
+
+def check_status(config, cpl_id, journal_path=None):
+    target = identity(cpl_id)
+    key = journal_key(config, target)
+    with instance_lock(ARTIFACTS.parent / 'transfer.lock'):
+        journal = Journal(journal_path or ARTIFACTS / 'import_journal.json')
+        if key not in journal.entries:
+            return {'state': 'not_submitted', 'cpl_id': target}
+        with open_ingest(config) as inspector:
+            return observe_existing(inspector, journal, key, target)
+
+
+def import_one(config, cpl_id, journal_path=None):
+    """Submit once and exit; subsequent invocations only reconcile the saved job."""
+    target = identity(cpl_id)
+    source = config.get('storage_source_label', 'FTP NEW PC')
+    key = journal_key(config, target)
     with instance_lock(ARTIFACTS.parent / 'transfer.lock'):
         journal = Journal(journal_path or ARTIFACTS / 'import_journal.json')
         if key in journal.entries:
-            raise IngestUnavailable('Для CPL уже есть запись импорта; автоматический повтор запрещён')
+            with open_ingest(config) as inspector:
+                return observe_existing(inspector, journal, key, target)
+        if config.get('import_enabled') is not True:
+            raise IngestUnavailable('Импорт выключен в конфиге')
         qbit = Qbit(config)
         try:
             with open_ingest(config) as inspector:
@@ -120,24 +165,10 @@ def import_one(config, cpl_id, journal_path=None, timeout=21600):
                     logger.info('Один клик импорта разрешён для CPL %s', target)
 
                 job = inspector.submit_cpl(source, target, before_click)
-                journal.record(key, 'accepted', cpl_id=target, job_id=job['job_id'])
-                deadline = time.monotonic() + timeout
-                while True:
-                    current = inspector.wait_for_job(target, job_id=job['job_id'],
-                        timeout=max(.1, min(60, deadline - time.monotonic())))
-                    state = current['state']
-                    if state in ('failed', 'canceled', 'blocked'):
-                        journal.record(key, state, cpl_id=target, job_id=job['job_id'])
-                        raise IngestUnavailable('Импорт остановлен: ' + state)
-                    if state == 'completed':
-                        content = inspector.content_and_space()['content']
-                        if target not in {identity(item) for item in content['items']}:
-                            raise IngestUnavailable('Задача завершилась, но CPL в Content не подтверждён')
-                        journal.record(key, 'completed', cpl_id=target, job_id=job['job_id'])
-                        return journal.entries[key]
-                    if time.monotonic() >= deadline:
-                        raise IngestUnavailable('Истекло ожидание импорта; повтор запрещён, задача не отменялась')
-                    time.sleep(5)
+                journal.record(key, 'accepted', cpl_id=target, job_id=job['job_id'],
+                               observed_state=job['state'])
+                logger.info('Пакет поставлен на импорт. Завершения не ждём; статус проверяется отдельным запуском.')
+                return journal.entries[key]
         finally:
             qbit.close()
 
@@ -146,7 +177,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--config', default='ingest_report_config.json')
     parser.add_argument('--cpl-id', required=True, help='Exact CPL UUID, never a title')
-    parser.add_argument('--apply', action='store_true', help='LIVE: submit one import, requires import_enabled=true')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--apply', action='store_true', help='LIVE: submit once or check an existing journal entry')
+    mode.add_argument('--status', action='store_true', help='Only reconcile a saved job; never submit or scan Storage')
     args = parser.parse_args()
     ARTIFACTS.mkdir(parents=True, exist_ok=True)
     logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(message)s', handlers=[
@@ -155,7 +188,10 @@ def main():
     try:
         config = load_config(args.config)
         target = identity(args.cpl_id)
-        if args.apply:
+        if args.status:
+            result = check_status(config, target)
+            logger.info('Статус импорта (без повторной отправки): %s', json.dumps(result, ensure_ascii=False))
+        elif args.apply:
             result = import_one(config, target)
             logger.info('Импорт: %s', json.dumps(result, ensure_ascii=False))
         else:

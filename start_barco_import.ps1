@@ -1,4 +1,4 @@
-param([Parameter(Mandatory=$true)][string]$CplId, [switch]$Apply)
+param([Parameter(Mandatory=$true)][string]$CplId, [switch]$Apply, [switch]$Status)
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
 $configPath = Join-Path $PSScriptRoot "ingest_report_config.json"
@@ -11,8 +11,9 @@ foreach ($name in @($config.qbit_username_env, $config.qbit_password_env, "BARCO
         if ($value) { [Environment]::SetEnvironmentVariable($name, $value, "Process") }
     }
 }
-if ($Apply -and $config.import_enabled -ne $true) { throw "Live import is disabled in config." }
+if ($Apply -and $Status) { throw "Choose Apply OR Status, not both." }
 $arguments = @("barco_import.py", "--config", $configPath, "--cpl-id", $CplId)
 if ($Apply) { $arguments += "--apply" }
+if ($Status) { $arguments += "--status" }
 py @arguments
 exit $LASTEXITCODE
