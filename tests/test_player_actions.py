@@ -7,9 +7,9 @@ import unittest
 from unittest.mock import Mock, patch
 
 from fastapi.testclient import TestClient
-import automation_server as api
-import barco_player_control as player
-import telegram_bot as bot
+import barco.api.server as api
+import barco.player.control as player
+import barco.bot.telegram as bot
 
 
 SAFE = dict(playerMode=0, playerState=4, lampOn=False, dowserClosed=True)

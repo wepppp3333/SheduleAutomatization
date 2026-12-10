@@ -1,4 +1,5 @@
 """Hourly IMAP cinema delivery agent. Report-only unless --apply is supplied."""
+from barco.paths import PROJECT_ROOT, config_path
 import argparse
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
@@ -21,10 +22,10 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from mail_content import MAX_ATTACHMENT, archive_kdms, safe_parts, torrent_metadata
-from barco_ingest import open_ingest
+from barco.mail.content import MAX_ATTACHMENT, archive_kdms, safe_parts, torrent_metadata
+from barco.ingest.browser import open_ingest
 
-BASE_DIR = Path(__file__).resolve().parent
+BASE_DIR = PROJECT_ROOT
 ARTIFACTS = BASE_DIR / 'automation_artifacts' / 'mail_agent'
 DATABASE = ARTIFACTS / 'state.sqlite3'
 GIB = 1024**3
@@ -559,7 +560,7 @@ def main():
         if hasattr(stream, 'reconfigure'):
             stream.reconfigure(encoding='utf-8', errors='replace')
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--config', default=str(BASE_DIR / 'mail_agent_config.json'))
+    parser.add_argument('--config', default=str(config_path('mail_agent_config.json', BASE_DIR)))
     parser.add_argument('--eml-dir', type=Path, help='Inspect local EML files without network access')
     parser.add_argument('--once', action='store_true')
     parser.add_argument('--apply', action='store_true', help='Enable downloads, KDM writes and automatic deletion')

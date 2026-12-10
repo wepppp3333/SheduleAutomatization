@@ -1,4 +1,5 @@
 """Read-only cinema availability monitoring and durable Telegram notifications."""
+from barco.paths import PROJECT_ROOT, config_path
 import asyncio
 from asyncio import sleep
 from datetime import datetime, timezone
@@ -13,7 +14,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
-BASE_DIR = Path(__file__).resolve().parent
+BASE_DIR = PROJECT_ROOT
 STATES = {
     'up': 'доступен',
     'down': 'не отвечает',
@@ -27,7 +28,7 @@ COMPONENTS = {'network': 'Сеть Mac / Tailscale', 'computer': 'Компьют
 
 
 def load_config():
-    config = json.loads((BASE_DIR / 'availability_config.json').read_text(encoding='utf-8'))
+    config = json.loads(config_path('availability_config.json', BASE_DIR).read_text(encoding='utf-8'))
     for key, minimum in [('interval_seconds', 30), ('failure_checks', 1), ('recovery_checks', 1)]:
         if type(config.get(key)) is not int or config[key] < minimum:
             raise ValueError(f'Invalid monitoring setting: {key}')

@@ -1,14 +1,18 @@
 # Памятка по запуску Barco и Telegram-бота
 
+После переноса файлов стартовые файлы находятся в `scripts/windows/`;
+[структура и порядок обновления](PROJECT_LAYOUT.md). Старые локальные конфиги
+в корне сохраняются и имеют приоритет.
+
 Почтовый агент для торрентов и KDM запускается отдельно: [инструкция](MAIL_AGENT.md).
 
-Актуально на 30.09.2026. Команды ниже выполняются вручную; автоматический запуск после перезагрузки не настроен этой памяткой.
+Пути запуска обновлены 10.12.2026. Автозагрузка API и импортера устанавливается отдельными CMD в `scripts/windows/` и действует после входа в Windows.
 
 ## 1. Что где работает
 
 Телефон с Telegram → бот на Mac → Tailscale → API на Windows в кинотеатре → Chrome/Selenium → проектор Barco.
 
-На Mac должен работать один экземпляр `telegram_bot.py`. На каждом компьютере кинотеатра должен работать свой `start_automation_server.ps1`. Компьютеры должны быть включены и не находиться в режиме сна. Для браузерной автоматизации оставляйте пользовательский сеанс Windows открытым.
+На Mac должен работать один экземпляр `barco/bot/telegram.py`. На каждом компьютере кинотеатра должен работать свой `start_automation_server.ps1`. Компьютеры должны быть включены и не находиться в режиме сна. Для браузерной автоматизации оставляйте пользовательский сеанс Windows открытым.
 
 | Кинотеатр | Компьютер | Tailscale IP | Папка проекта на Windows |
 |---|---|---|---|
@@ -55,7 +59,7 @@ cd C:\Users\october\Desktop\test\SheduleAutomatization
 ```powershell
 $env:BARCO_API_TOKEN = [Environment]::GetEnvironmentVariable("BARCO_API_TOKEN", "User")
 if (-not $env:BARCO_API_TOKEN) { throw "API token is missing" }
-powershell -ExecutionPolicy Bypass -File .\start_automation_server.ps1
+powershell -ExecutionPolicy Bypass -File .\scripts\windows\start_automation_server.ps1
 ```
 
 Нормальный результат: `Application startup complete` и `Uvicorn running on http://0.0.0.0:8080`.
@@ -83,7 +87,7 @@ cd /Users/fadin/Desktop/SheduleAutomatization
 set -a
 source .env
 set +a
-.venv/bin/python telegram_bot.py
+.venv/bin/python -m barco.bot.telegram
 ```
 
 Ожидаемый результат: `Application started`. Оставьте Terminal открытым. Чтобы остановить бота, нажмите Ctrl+C в этом окне. Для перезапуска снова выполните блок выше. После изменения `.env` или `cinemas.json` бот требует перезапуска.
@@ -168,7 +172,7 @@ sudo route -n change -host 100.107.6.2 -interface utun6
 Ручной запуск расписания на Windows из папки проекта:
 
 ```powershell
-py barco_open_chrome.py
+py -m barco.scheduler.automation
 ```
 
 Это реальное изменение расписания. Не запускайте его одновременно с заданием API: защита API не охватывает отдельные ручные процессы.
@@ -210,7 +214,7 @@ git pull
 cd C:\Users\Lukoyanov\Desktop\test\SheduleAutomatization
 $env:BARCO_API_TOKEN = [Environment]::GetEnvironmentVariable("BARCO_API_TOKEN", "User")
 $env:BARCO_TAILSCALE_KEEPALIVE_IP = [Environment]::GetEnvironmentVariable("BARCO_TAILSCALE_KEEPALIVE_IP", "User")
-powershell -ExecutionPolicy Bypass -File .\start_automation_server.ps1
+powershell -ExecutionPolicy Bypass -File .\scripts\windows\start_automation_server.ps1
 ```
 
 Строка `Tailscale keepalive enabled` подтверждает запуск фонового ping раз в минуту. Он работает только пока запущен API и останавливается вместе с ним. Переменная опциональная: на других компьютерах её не задавайте без аналогичной проблемы. Если Tailscale IP Mac изменится, обновите значение.
@@ -274,7 +278,7 @@ API пишет свой вывод в окно PowerShell, бот — в Termina
 | `py` не найден | Установку Python и новый PowerShell после установки; `python --version` |
 | `No module named ...` | `py -m pip install -r requirements.txt` в папке проекта; на Mac использовать `.venv/bin/python` |
 | `requirements.txt` не найден | Текущую папку; не запускать установку из `C:\Windows\System32` |
-| Скрипты PowerShell запрещены | Запуск `powershell -ExecutionPolicy Bypass -File .\start_automation_server.ps1` |
+| Скрипты PowerShell запрещены | Запуск `powershell -ExecutionPolicy Bypass -File .\scripts\windows\start_automation_server.ps1` |
 | `Invalid API token` / 401 | Совпадение токена Windows с токеном этого кинотеатра в `.env` Mac; перезапустить процессы после изменения |
 | Порт 8080 занят / 10048 | Уже запущенный API; второй экземпляр не нужен |
 | Timeout | Маршрут, Tailscale и брандмауэр; сначала локальный `/health`, затем проверка с Mac |

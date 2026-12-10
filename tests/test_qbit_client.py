@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 import httpx
 
-from mail_agent import Qbit, load_config
+from barco.mail.agent import Qbit, load_config
 
 
 class QbitClientTests(unittest.TestCase):
@@ -17,9 +17,9 @@ class QbitClientTests(unittest.TestCase):
             if request.url.path.endswith('/torrents/info'): return httpx.Response(200,json=[])
             return httpx.Response(200,text='Ok.')
         client=httpx.Client(base_url='http://127.0.0.1:8081/api/v2/',transport=httpx.MockTransport(handler))
-        with patch('mail_agent.httpx.Client',return_value=client), \
-             patch('mail_agent.credentials',return_value=('user','secret')):
-            qbit=Qbit(load_config('mail_agent_config.example.json'))
+        with patch('barco.mail.agent.httpx.Client',return_value=client), \
+             patch('barco.mail.agent.credentials',return_value=('user','secret')):
+            qbit=Qbit(load_config('config/examples/mail_agent_config.example.json'))
             self.assertEqual(qbit.all(),[])
             qbit.add('delivery.torrent',b'dummy',Path('films'))
             qbit.delete('abc')
@@ -37,9 +37,9 @@ class QbitClientTests(unittest.TestCase):
             requests.append(request)
             return httpx.Response(200,text='Ok.' if request.url.path.endswith('login') else 'v5.0.0')
         client=httpx.Client(base_url='http://127.0.0.1:8081/api/v2/',transport=httpx.MockTransport(handler))
-        with patch('mail_agent.httpx.Client',return_value=client), \
-             patch('mail_agent.credentials',return_value=('user','secret')):
-            with self.assertRaises(ValueError): Qbit(load_config('mail_agent_config.example.json'))
+        with patch('barco.mail.agent.httpx.Client',return_value=client), \
+             patch('barco.mail.agent.credentials',return_value=('user','secret')):
+            with self.assertRaises(ValueError): Qbit(load_config('config/examples/mail_agent_config.example.json'))
         self.assertFalse(any('/torrents/' in r.url.path for r in requests))
 
 

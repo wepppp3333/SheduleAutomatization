@@ -1,5 +1,9 @@
 # Отчёт о торрентах и Ingest
 
+После переноса файлов стартовые файлы находятся в `scripts/windows/`;
+[структура и порядок обновления](PROJECT_LAYOUT.md). Старые локальные конфиги
+в корне сохраняются и имеют приоритет.
+
 Это пилот **отчёта с опциональным сканированием Storage**. Отчёт не запускает импорт. Отдельный импортёр описан в [IMPORT.md](IMPORT.md), по умолчанию он тоже работает только как план. Не нужны доступы к почте: используются локальный qBittorrent 4.6.x, папка файлов и существующий веб-интерфейс Barco.
 
 ## Что проверяется
@@ -63,7 +67,7 @@ $c | Add-Member -NotePropertyName projector_reserve_gib -NotePropertyValue 25 -F
 В папке проекта создать локальный конфиг:
 
 ```powershell
-Copy-Item .\ingest_report_config.example.json .\ingest_report_config.json
+Copy-Item .\config\examples\ingest_report_config.example.json .\ingest_report_config.json
 notepad .\ingest_report_config.json
 ```
 
@@ -72,19 +76,19 @@ notepad .\ingest_report_config.json
 Однократный отчёт без уведомлений:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\start_ingest_report.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\windows\start_ingest_report.ps1
 ```
 
 Явно включить сканирование для старого конфига:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\start_ingest_report.ps1 -ScanStorage
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\windows\start_ingest_report.ps1 -ScanStorage
 ```
 
 Постоянный отчёт примерно раз в минуту с уведомлениями об изменениях:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\start_ingest_report.ps1 -Watch -Notify
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\windows\start_ingest_report.ps1 -Watch -Notify
 ```
 
 Или открыть `Start Ingest Report.cmd`. Окно оставить открытым. Скрипт работает на Windows-компьютере с локальным qBittorrent и доступом к Barco, не на Mac и не внутри проектора. Повторный экземпляр отчёта запрещён локальной блокировкой. Автозагрузка пока не устанавливается.

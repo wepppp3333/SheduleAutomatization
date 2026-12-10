@@ -9,15 +9,15 @@ import unittest
 from unittest.mock import Mock, patch
 from selenium.common.exceptions import ElementNotInteractableException
 from fastapi.testclient import TestClient
-import automation_server as api
+import barco.api.server as api
 
-from barco_ingest import (COUNTERS, IngestBusy, IngestInspector, IngestUnavailable,
+from barco.ingest.browser import (COUNTERS, IngestBusy, IngestInspector, IngestUnavailable,
                           disk_values_ready, open_ingest, reconcile_single_busy_job,
                           require_idle, resolve_job_states, validate_snapshot)
-import ingest_report as report
-from mail_agent import Agent, Store, ensure_space
+import barco.ingest.report as report
+from barco.mail.agent import Agent, Store, ensure_space
 from test_mail_agent import email, torrent
-from mail_content import torrent_metadata
+from barco.mail.content import torrent_metadata
 
 
 def snapshot(state=None):
@@ -192,9 +192,9 @@ class QueueTests(unittest.TestCase):
             self.assertFalse(callback(driver))
             return callback(driver)
 
-        with patch('barco_ingest.WebDriverWait') as wait, \
+        with patch('barco.ingest.browser.WebDriverWait') as wait, \
              patch.object(inspector, 'snapshot', return_value=value), \
-             patch('barco_ingest.time.monotonic', side_effect=[10, 13]):
+             patch('barco.ingest.browser.time.monotonic', side_effect=[10, 13]):
             wait.return_value.until.side_effect = poll
             self.assertEqual(inspector.wait_ready(), value)
         link.click.assert_called_once()
@@ -224,9 +224,9 @@ class QueueTests(unittest.TestCase):
             self.assertFalse(callback(driver))
             return callback(driver)
 
-        with patch('barco_ingest.WebDriverWait') as wait, \
+        with patch('barco.ingest.browser.WebDriverWait') as wait, \
              patch.object(inspector, 'snapshot', return_value=value), \
-             patch('barco_ingest.time.monotonic', side_effect=[10, 13]):
+             patch('barco.ingest.browser.time.monotonic', side_effect=[10, 13]):
             wait.return_value.until.side_effect = poll
             self.assertEqual(inspector.wait_ready(), value)
         tab.click.assert_called_once()
@@ -252,8 +252,8 @@ class QueueTests(unittest.TestCase):
             self.assertFalse(callback(driver))
             return callback(driver)
         with patch.object(inspector, 'snapshot', return_value=value), \
-             patch('barco_ingest.WebDriverWait') as wait, \
-             patch('barco_ingest.time.monotonic', side_effect=[10, 13]):
+             patch('barco.ingest.browser.WebDriverWait') as wait, \
+             patch('barco.ingest.browser.time.monotonic', side_effect=[10, 13]):
             wait.return_value.until.side_effect = poll
             self.assertEqual(inspector.wait_ready(), value)
 
@@ -267,7 +267,7 @@ class QueueTests(unittest.TestCase):
             for _ in range(3): self.assertFalse(callback(driver))
             raise TimeoutError()
         with patch.object(inspector, 'snapshot', return_value=value), \
-             patch('barco_ingest.WebDriverWait') as wait, patch('barco_ingest.capture_error'):
+             patch('barco.ingest.browser.WebDriverWait') as wait, patch('barco.ingest.browser.capture_error'):
             wait.return_value.until.side_effect = poll
             with self.assertRaisesRegex(IngestUnavailable, 'явное сообщение Barco'):
                 inspector.wait_ready()
@@ -318,9 +318,9 @@ class QueueTests(unittest.TestCase):
 
     def test_browser_closed_after_failed_setup(self):
         driver = Mock()
-        with patch('barco_ingest.build_driver', return_value=driver) as build, \
-             patch('barco_ingest.login'), \
-             patch('barco_ingest.capture_error') as capture, \
+        with patch('barco.ingest.browser.build_driver', return_value=driver) as build, \
+             patch('barco.ingest.browser.login'), \
+             patch('barco.ingest.browser.capture_error') as capture, \
              patch.object(IngestInspector, 'wait_ready', side_effect=IngestUnavailable('unavailable')):
             with self.assertRaises(IngestUnavailable):
                 with open_ingest({'browser_headless': False}): pass
@@ -331,8 +331,8 @@ class QueueTests(unittest.TestCase):
 
     def test_queue_timeout_waits_sixty_seconds_and_captures_error(self):
         inspector = IngestInspector(Mock())
-        with patch('barco_ingest.WebDriverWait') as wait, \
-             patch('barco_ingest.capture_error') as capture:
+        with patch('barco.ingest.browser.WebDriverWait') as wait, \
+             patch('barco.ingest.browser.capture_error') as capture:
             wait.return_value.until.side_effect = TimeoutError()
             with self.assertRaises(IngestUnavailable):
                 inspector.wait_ready()
@@ -341,8 +341,8 @@ class QueueTests(unittest.TestCase):
 
     def test_body_error_is_not_mislabeled_as_connection_error(self):
         driver = Mock()
-        with patch('barco_ingest.build_driver', return_value=driver), \
-             patch('barco_ingest.login'), patch.object(IngestInspector, 'wait_ready'):
+        with patch('barco.ingest.browser.build_driver', return_value=driver), \
+             patch('barco.ingest.browser.login'), patch.object(IngestInspector, 'wait_ready'):
             with self.assertRaisesRegex(ValueError, 'disk error'):
                 with open_ingest({}): raise ValueError('disk error')
         driver.quit.assert_called_once()
@@ -545,9 +545,9 @@ class DownloadGuardTests(unittest.TestCase):
             guard.require_idle.side_effect = error
             @contextmanager
             def opened(config): yield guard
-            with patch('mail_agent.open_ingest', opened), \
-                 patch('mail_agent.ARTIFACTS', self.root / 'artifacts'), \
-                 patch('mail_agent.ensure_space') as space:
+            with patch('barco.mail.agent.open_ingest', opened), \
+                 patch('barco.mail.agent.ARTIFACTS', self.root / 'artifacts'), \
+                 patch('barco.mail.agent.ensure_space') as space:
                 with self.assertRaises(IngestUnavailable):
                     Agent(self.config, self.store, apply=True, qbit=self.qbit).process_attachment(
                         self.part, 'film.torrent', '.torrent')
@@ -561,9 +561,9 @@ class DownloadGuardTests(unittest.TestCase):
         guard.require_idle.side_effect = [snapshot(), IngestBusy('started')]
         @contextmanager
         def opened(config): yield guard
-        with patch('mail_agent.open_ingest', opened), \
-             patch('mail_agent.ARTIFACTS', self.root / 'artifacts'), \
-             patch('mail_agent.ensure_space', return_value=True):
+        with patch('barco.mail.agent.open_ingest', opened), \
+             patch('barco.mail.agent.ARTIFACTS', self.root / 'artifacts'), \
+             patch('barco.mail.agent.ensure_space', return_value=True):
             with self.assertRaises(IngestBusy):
                 Agent(self.config, self.store, apply=True, qbit=self.qbit).process_attachment(
                     self.part, 'film.torrent', '.torrent')
@@ -576,9 +576,9 @@ class DownloadGuardTests(unittest.TestCase):
         def opened(config): yield guard
         infohash = torrent_metadata(torrent())['infohash']
         self.qbit.all.side_effect = [[], [{'hash': infohash}]]
-        with patch('mail_agent.open_ingest', opened), \
-             patch('mail_agent.ARTIFACTS', self.root / 'artifacts'), \
-             patch('mail_agent.ensure_space', return_value=True):
+        with patch('barco.mail.agent.open_ingest', opened), \
+             patch('barco.mail.agent.ARTIFACTS', self.root / 'artifacts'), \
+             patch('barco.mail.agent.ensure_space', return_value=True):
             Agent(self.config, self.store, apply=True, qbit=self.qbit).process_attachment(
                 self.part, 'film.torrent', '.torrent')
         self.assertEqual(guard.require_idle.call_count, 2)
@@ -589,9 +589,9 @@ class DownloadGuardTests(unittest.TestCase):
         candidate = dict(hash='old', name='old', added_on=1)
         self.qbit.all.return_value = [candidate]
         guard = Mock(side_effect=IngestBusy('busy'))
-        with patch('mail_agent.cleanup_candidates', return_value=[candidate]), \
-             patch('mail_agent.required_space', return_value=100), \
-             patch('mail_agent.shutil.disk_usage', return_value=Mock(free=0, total=1000)):
+        with patch('barco.mail.agent.cleanup_candidates', return_value=[candidate]), \
+             patch('barco.mail.agent.required_space', return_value=100), \
+             patch('barco.mail.agent.shutil.disk_usage', return_value=Mock(free=0, total=1000)):
             with self.assertRaises(IngestBusy):
                 ensure_space(self.qbit, self.root, 1, 1, True, self.store, 'test', mutation_guard=guard)
         self.qbit.delete.assert_not_called()

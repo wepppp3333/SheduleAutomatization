@@ -7,3 +7,12 @@ automation_artifacts/
 mail_agent_config.json
 ingest_report_config.json
 docs/fileemail/
+*.backup-*
+*.tmp
+# Workstation schedules are private; the existing tracked sample is retained.
+/Рассписание*.xlsx
+/Расписание*.xlsx
+/data/schedules/*.xlsx
+/data/schedules/*.xlsm
+/data/schedules/*.xls
+!/data/schedules/Рассписание.xlsx

@@ -6,8 +6,8 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
-from barco_ingest import IngestInspector, IngestBusy, IngestUnavailable, require_idle, validate_snapshot
-import ingest_report as report
+from barco.ingest.browser import IngestInspector, IngestBusy, IngestUnavailable, require_idle, validate_snapshot
+import barco.ingest.report as report
 from test_ingest_report import snapshot
 
 
@@ -37,9 +37,9 @@ class ScannerTests(unittest.TestCase):
              patch.object(inspector, 'panel_locked', return_value=True), \
              patch.object(inspector, 'set_panel_locked') as locking, \
              patch.object(inspector, 'storage_snapshot', side_effect=frames), \
-             patch('barco_ingest.Select', return_value=chooser), \
-             patch('barco_ingest.WebDriverWait', FastWait), \
-             patch('barco_ingest.time.monotonic', side_effect=[0, 3]):
+             patch('barco.ingest.browser.Select', return_value=chooser), \
+             patch('barco.ingest.browser.WebDriverWait', FastWait), \
+             patch('barco.ingest.browser.time.monotonic', side_effect=[0, 3]):
             result = inspector.scan_storage(source=source)
             self.assertEqual([call.args for call in locking.call_args_list], [(False,), (True,)])
         return result, driver, chooser, guard
@@ -96,7 +96,7 @@ class ScannerTests(unittest.TestCase):
         with patch.object(inspector, 'require_idle'), \
              patch.object(inspector, 'panel_locked', return_value=True), \
              patch.object(inspector, 'set_panel_locked') as locking, \
-             patch('barco_ingest.WebDriverWait', side_effect=RuntimeError('test error')):
+             patch('barco.ingest.browser.WebDriverWait', side_effect=RuntimeError('test error')):
             with self.assertRaises(IngestUnavailable): inspector.scan_storage()
         self.assertEqual([call.args for call in locking.call_args_list], [(False,), (True,)])
 

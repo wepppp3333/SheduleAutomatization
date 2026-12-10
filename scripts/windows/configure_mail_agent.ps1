@@ -1,8 +1,8 @@
 $ErrorActionPreference = "Stop"
-Set-Location $PSScriptRoot
-$configPath = Join-Path $PSScriptRoot "mail_agent_config.json"
+. (Join-Path $PSScriptRoot "common.ps1")
+$configPath = Get-BarcoConfigPath "mail_agent_config.json"
 if (-not (Test-Path $configPath)) {
-    Copy-Item (Join-Path $PSScriptRoot "mail_agent_config.example.json") $configPath
+    Copy-Item (Join-Path $ProjectRoot "config/examples/mail_agent_config.example.json") $configPath
 }
 $config = Get-Content $configPath -Raw -Encoding UTF8 | ConvertFrom-Json
 

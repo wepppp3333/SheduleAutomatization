@@ -8,9 +8,9 @@ from unittest.mock import AsyncMock, patch
 import httpx
 from fastapi.testclient import TestClient
 
-import automation_server
-import telegram_bot
-from mail_agent import Store, acknowledge_event, pending_events
+import barco.api.server as automation_server
+import barco.bot.telegram as telegram_bot
+from barco.mail.agent import Store, acknowledge_event, pending_events
 
 
 class EventApiTests(unittest.TestCase):

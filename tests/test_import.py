@@ -5,8 +5,8 @@ import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
-import barco_import as importer
-from barco_ingest import IngestInspector, IngestUnavailable
+import barco.ingest.single as importer
+from barco.ingest.browser import IngestInspector, IngestUnavailable
 from test_ingest_report import snapshot
 
 CPL = '65a4e484-085c-4c36-b54a-f50269743b8b'
@@ -26,7 +26,7 @@ class CandidateTests(unittest.TestCase):
     def test_cli_without_apply_never_calls_live_import(self):
         with tempfile.TemporaryDirectory() as directory, \
              patch.object(importer, 'ARTIFACTS', Path(directory)), \
-             patch('sys.argv', ['barco_import.py', '--cpl-id', CPL]), \
+             patch('sys.argv', ['barco.ingest.single.py', '--cpl-id', CPL]), \
              patch.object(importer, 'load_config', return_value={'import_enabled': True}), \
              patch.object(importer, 'run_once', return_value=candidate()), \
              patch.object(importer, 'import_one') as live:
@@ -67,7 +67,7 @@ class SubmissionTests(unittest.TestCase):
             self.assertFalse(callback(driver))
             return callback(driver)
         with patch.object(inspector, 'snapshot', side_effect=frames), \
-             patch('barco_ingest.WebDriverWait') as wait:
+             patch('barco.ingest.browser.WebDriverWait') as wait:
             wait.return_value.until.side_effect = poll
             self.assertEqual(inspector.wait_for_job(CPL, excluded_ids={'old'}), job)
         driver.find_element.assert_not_called()
@@ -82,7 +82,7 @@ class SubmissionTests(unittest.TestCase):
         with patch.object(inspector, 'snapshot', return_value=dict(jobs=[
                  dict(job_id='old', item_id=CPL, state='completed'),
                  dict(job_id='new', item_id='other', state='running')])), \
-             patch('barco_ingest.capture_error'), patch('barco_ingest.WebDriverWait') as wait:
+             patch('barco.ingest.browser.capture_error'), patch('barco.ingest.browser.WebDriverWait') as wait:
             wait.return_value.until.side_effect = poll
             with self.assertRaises(IngestUnavailable):
                 inspector.wait_for_job(CPL, excluded_ids={'old'})
@@ -95,7 +95,7 @@ class SubmissionTests(unittest.TestCase):
             for _ in range(3): self.assertFalse(callback(driver))
             raise TimeoutError()
         with patch.object(inspector, 'snapshot', side_effect=IngestUnavailable('counter mismatch')), \
-             patch('barco_ingest.capture_error'), patch('barco_ingest.WebDriverWait') as wait:
+             patch('barco.ingest.browser.capture_error'), patch('barco.ingest.browser.WebDriverWait') as wait:
             wait.return_value.until.side_effect = poll
             with self.assertRaisesRegex(IngestUnavailable, 'повторный импорт запрещён'):
                 inspector.wait_for_job(CPL, job_id='new')
@@ -106,7 +106,7 @@ class SubmissionTests(unittest.TestCase):
         inspector = IngestInspector(driver)
         with patch.object(inspector, 'snapshot', return_value=dict(jobs=[
                  dict(job_id='a', item_id=CPL), dict(job_id='b', item_id=CPL)])), \
-             patch('barco_ingest.WebDriverWait') as wait:
+             patch('barco.ingest.browser.WebDriverWait') as wait:
             wait.return_value.until.side_effect = lambda callback: callback(driver)
             with self.assertRaises(IngestUnavailable): inspector.wait_for_job(CPL)
 
@@ -130,7 +130,7 @@ class SubmissionTests(unittest.TestCase):
              patch.object(inspector, 'set_panel_locked') as locking, \
              patch.object(inspector, 'storage_snapshot', return_value=scan), \
              patch.object(inspector, 'snapshot', side_effect=[snapshot('completed'), dict(jobs=[job])]), \
-             patch('barco_ingest.capture_error'), patch('barco_ingest.WebDriverWait') as waiter:
+             patch('barco.ingest.browser.capture_error'), patch('barco.ingest.browser.WebDriverWait') as waiter:
             waiter.return_value.until.side_effect = wait
             try:
                 return inspector.submit_cpl('FTP PC', CPL, guard)

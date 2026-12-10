@@ -1,3 +1,4 @@
+from barco.paths import PROJECT_ROOT, config_path
 import hmac
 import json
 import logging
@@ -13,10 +14,10 @@ from urllib.parse import urlsplit
 
 from fastapi import FastAPI, Header, HTTPException
 
-from mail_agent import acknowledge_event, pending_events
+from barco.mail.agent import acknowledge_event, pending_events
 
 
-BASE_DIR = Path(__file__).resolve().parent
+BASE_DIR = PROJECT_ROOT
 AUTOMATION_SCRIPT = BASE_DIR / "barco_open_chrome.py"
 PLAYER_CONTROL_SCRIPT = BASE_DIR / "barco_player_control.py"
 API_TOKEN = os.getenv("BARCO_API_TOKEN", "")
@@ -285,7 +286,7 @@ def get_mail_events(x_api_key: str = Header(default="")):
 def get_ingest_report(x_api_key: str = Header(default="")):
     require_api_token(x_api_key)
     # Cached report only. This endpoint must never open Chrome or start a job.
-    from ingest_report import report_text
+    from barco.ingest.report import report_text
     path = BASE_DIR / "automation_artifacts" / "ingest_report" / "report.json"
     if not path.exists():
         raise HTTPException(status_code=404, detail="Run Start Ingest Report.cmd on this workstation first")

@@ -1,7 +1,7 @@
 param([string]$CplId, [switch]$Batch, [switch]$Apply, [switch]$Status, [switch]$Watch, [switch]$Notify)
 $ErrorActionPreference = "Stop"
-Set-Location $PSScriptRoot
-$configPath = Join-Path $PSScriptRoot "ingest_report_config.json"
+. (Join-Path $PSScriptRoot "common.ps1")
+$configPath = Get-BarcoConfigPath "ingest_report_config.json"
 if (-not (Test-Path $configPath)) { throw "Configure ingest_report_config.json first." }
 $config = Get-Content $configPath -Raw -Encoding UTF8 | ConvertFrom-Json
 foreach ($name in @($config.qbit_username_env, $config.qbit_password_env, "BARCO_USERNAME", "BARCO_PASSWORD", "BARCO_URL")) {
@@ -15,9 +15,9 @@ if ($Apply -and $Status) { throw "Choose Apply OR Status, not both." }
 if (($Batch -and $CplId) -or (-not $Batch -and -not $CplId)) { throw "Choose Batch OR CplId." }
 if (($Watch -or $Notify) -and -not $Batch) { throw "Watch/Notify require Batch." }
 if ($Batch) {
-    $arguments = @("barco_batch_import.py", "--config", $configPath)
+    $arguments = @("-m", "barco.ingest.batch", "--config", $configPath)
 } else {
-    $arguments = @("barco_import.py", "--config", $configPath, "--cpl-id", $CplId)
+    $arguments = @("-m", "barco.ingest.single", "--config", $configPath, "--cpl-id", $CplId)
 }
 if ($Apply) { $arguments += "--apply" }
 if ($Status) { $arguments += "--status" }

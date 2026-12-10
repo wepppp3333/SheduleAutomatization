@@ -6,9 +6,9 @@ import unittest
 from unittest.mock import Mock, patch
 from uuid import UUID
 
-import barco_batch_import as batch
-from barco_import import Journal, journal_key
-from barco_ingest import IngestInspector, IngestUnavailable, require_batch_queue
+import barco.ingest.batch as batch
+from barco.ingest.single import Journal, journal_key
+from barco.ingest.browser import IngestInspector, IngestUnavailable, require_batch_queue
 from test_ingest_report import snapshot
 
 
@@ -243,7 +243,7 @@ class BatchQueueTests(unittest.TestCase):
              patch.object(inspector, 'panel_locked', return_value=False), \
              patch.object(inspector, 'scan_storage') as scan, \
              patch.object(inspector, 'wait_for_job', return_value=dict(job_id='new')), \
-             patch('barco_ingest.WebDriverWait') as wait:
+             patch('barco.ingest.browser.WebDriverWait') as wait:
             wait.return_value.until.side_effect = lambda callback: callback(driver)
             inspector.submit_cached_cpl('FTP PC', cpl(1), Mock(), set(), set())
         button.click.assert_called_once()
@@ -265,7 +265,7 @@ class BatchQueueTests(unittest.TestCase):
                 with patch.object(inspector, 'wait_ready', side_effect=[initial, final]), \
                      patch.object(inspector, 'storage_snapshot', return_value=dict(source='FTP PC', scanning=False, error=False)), \
                      patch.object(inspector, 'panel_locked', return_value=False), \
-                     patch('barco_ingest.capture_error'), patch('barco_ingest.WebDriverWait') as wait:
+                     patch('barco.ingest.browser.capture_error'), patch('barco.ingest.browser.WebDriverWait') as wait:
                     wait.return_value.until.side_effect = lambda callback: callback(driver)
                     with self.assertRaises(IngestUnavailable):
                         inspector.submit_cached_cpl('FTP PC', cpl(1), guard, set(), own_ids)
@@ -283,8 +283,8 @@ class WorkerTests(unittest.TestCase):
     def test_live_worker_first_run_then_two_hour_period_without_overlap(self):
         with patch.object(batch, 'load_config', return_value=self.config), \
              patch.object(batch, 'run_batch', return_value=dict(state='submitted', cinema='Test')) as run, \
-             patch.object(batch, 'save_result'), patch('barco_batch_import.time.monotonic', side_effect=[100, 102]), \
-             patch('barco_batch_import.time.sleep', side_effect=KeyboardInterrupt) as sleep:
+             patch.object(batch, 'save_result'), patch('barco.ingest.batch.time.monotonic', side_effect=[100, 102]), \
+             patch('barco.ingest.batch.time.sleep', side_effect=KeyboardInterrupt) as sleep:
             with self.assertRaises(KeyboardInterrupt):
                 batch.run_worker('config.json', apply=True, watch=True)
         run.assert_called_once_with(self.config, apply=True, status_only=False)
@@ -294,8 +294,8 @@ class WorkerTests(unittest.TestCase):
         disabled = dict(self.config, import_enabled=False)
         with patch.object(batch, 'load_config', side_effect=[self.config, disabled]) as load, \
              patch.object(batch, 'run_batch', return_value=dict(state='statuses_only', cinema='Test')) as run, \
-             patch.object(batch, 'save_result'), patch('barco_batch_import.time.monotonic', side_effect=[0, 1, 7200, 7201]), \
-             patch('barco_batch_import.time.sleep', side_effect=[None, KeyboardInterrupt]):
+             patch.object(batch, 'save_result'), patch('barco.ingest.batch.time.monotonic', side_effect=[0, 1, 7200, 7201]), \
+             patch('barco.ingest.batch.time.sleep', side_effect=[None, KeyboardInterrupt]):
             with self.assertRaises(KeyboardInterrupt): batch.run_worker('config.json', watch=True)
         self.assertEqual(load.call_count, 2)
         self.assertEqual(run.call_args.kwargs, dict(apply=False, status_only=False))
@@ -305,8 +305,8 @@ class WorkerTests(unittest.TestCase):
         with patch.object(batch, 'load_config', return_value=self.config), \
              patch.object(batch, 'run_batch', side_effect=IngestUnavailable('Offline')) as run, \
              patch.object(batch, 'save_result') as save, \
-             patch('barco_batch_import.time.monotonic', side_effect=[0, 2]), \
-             patch('barco_batch_import.time.sleep', side_effect=KeyboardInterrupt) as sleep:
+             patch('barco.ingest.batch.time.monotonic', side_effect=[0, 2]), \
+             patch('barco.ingest.batch.time.sleep', side_effect=KeyboardInterrupt) as sleep:
             with self.assertRaises(KeyboardInterrupt): batch.run_worker('config.json', apply=True, watch=True)
         run.assert_called_once()
         self.assertEqual(save.call_args.args[0]['state'], 'error')

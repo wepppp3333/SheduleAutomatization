@@ -1,5 +1,9 @@
 # Architecture
 
+После переноса файлов стартовые файлы находятся в `scripts/windows/`;
+[структура и порядок обновления](PROJECT_LAYOUT.md). Старые локальные конфиги
+в корне сохраняются и имеют приоритет.
+
 ## Purpose
 
 The project automates creation and rescheduling of cinema shows in a Barco web scheduler. It converts a human-maintained Excel schedule into normalized JSON, then drives the Barco UI with Selenium.
@@ -14,11 +18,11 @@ The project automates creation and rescheduling of cinema shows in a Barco web s
 
 ## Data Flow
 
-1. Resolve the repository root from `Path(__file__).resolve().parent`.
+1. Resolve the repository root from `barco.paths.PROJECT_ROOT`.
 2. Create `automation_artifacts/` and `automation_artifacts/screenshots/`.
 3. Redirect stdout and stderr through `Tee` into `automation_artifacts/barco_automation.log`.
 4. Find the first Excel file matching `Рассписание*` or `Расписание*` with an Excel extension.
-5. Read the workbook with `pandas.read_excel(..., header=None)`.
+5. Read the workbook with `openpyxl.load_workbook(..., data_only=True)`.
 6. Treat recognized `DD.MM.YYYY` values in column 1 as the current date.
 7. Treat rows with a colon in column 1 as show rows and read the title from column 2.
 8. Strip format/rating suffixes from titles and write normalized records to `automation_artifacts/schedule.json`.
@@ -42,7 +46,7 @@ Normalized record shape:
 
 ### Paths and input discovery
 
-Top-level constants define artifact paths. `find_excel_file()` searches only the repository root and raises `FileNotFoundError` when no matching workbook exists.
+Top-level constants define artifact paths. `find_excel_file()` searches legacy root workbooks first, then `data/schedules/` and raises `FileNotFoundError` when no matching workbook exists.
 
 ### Timeline helpers
 
@@ -90,7 +94,7 @@ The active code currently follows this sequence for every show:
 
 ## Player Control Sequence
 
-`barco_player_control.py shutdown-and-schedule` performs an idempotent shutdown
+`barco/player/control.py shutdown-and-schedule` performs an idempotent shutdown
 sequence through Barco's authenticated browser session. It calls the same
 `SmsComm` commands used by the UI, avoiding dependency on version-specific DOM:
 
@@ -106,12 +110,12 @@ The FastAPI endpoint is `POST /player/shutdown-and-schedule`. It shares the same
 single-job lock and `/status` response as schedule generation. Runtime details are
 written to `automation_artifacts/barco_player_control.log`.
 
-`barco_player_control.py disable-schedule-and-projector` is the second control
+`barco/player/control.py disable-schedule-and-projector` is the second control
 action. It sends `changeMode(0)` when necessary, closes the dowser, and turns the
 lamp off. It deliberately does not send `stop` and does not restore Scheduler.
 The endpoint is `POST /player/disable-schedule-and-projector`.
 
-`barco_player_control.py stop-and-disable-schedule` is the third control action.
+`barco/player/control.py stop-and-disable-schedule` is the third control action.
 It disables Scheduler, stops active playback, closes the dowser, and turns the
 lamp off without restoring Scheduler. The endpoint is
 `POST /player/stop-and-disable-schedule`.
@@ -137,20 +141,20 @@ lamp off without restoring Scheduler. The endpoint is
 
 ## Known Risks
 
-- The file mixes reusable helpers, active procedural code, and a large commented legacy implementation. It is easy to edit the wrong flow.
+- Scheduler helpers are import-safe; live execution is inside `main()`. Old unreachable flow was removed.
 - Many state transitions rely on fixed sleeps; rendering time varies across machines and runs.
 - `dayHeader` and `dayView` ordering is assumed to match.
 - Minute rounding changes requested times: for example, `18:25` becomes `18:24` with nearest-step rounding.
 - The URL and credentials are embedded in source code.
 - Browser cleanup is not protected by a top-level `try/finally`, so crashes may leave Chrome running.
-- There are no automated tests or fixture pages for selector behavior.
-- Runtime artifacts and bytecode are not consistently ignored by Git.
-- The previous procedural implementation remains below an explicit `sys.exit` until the new flow passes a real projector test; it should then be deleted.
+- Offline tests and synthetic fixtures cover selected UI states; real firmware variations still require careful diagnosis.
+- Runtime artifacts and bytecode are ignored; do not clear state when updating source.
+- Existing entry points are compatibility wrappers; implementations live in `barco/`. See `PROJECT_LAYOUT.md`.
 
 ## Safe Change Strategy
 
 1. Make one UI behavior change at a time.
-2. Run `py -m py_compile barco_open_chrome.py` locally.
+2. Run `py -m py_compile barco/scheduler/automation.py` locally.
 3. Pull the change on the Windows workstation.
 4. Test with a small Excel file containing one or two shows.
 5. Inspect `automation_artifacts/barco_automation.log` and screenshots before changing selectors again.
@@ -160,6 +164,5 @@ lamp off without restoring Scheduler. The endpoint is
 
 - Move configuration and credentials to environment variables.
 - Split Excel parsing, browser setup, and show scheduling into functions.
-- Delete the commented legacy flow after the active implementation is stable.
 - Replace fixed sleeps with explicit waits around the exact modal/dropdown states.
-- Add `requirements.txt`, `.gitignore`, and focused tests for Excel parsing/title matching/minute rounding.
+- Expand focused tests for Excel parsing and firmware-dependent UI behavior.

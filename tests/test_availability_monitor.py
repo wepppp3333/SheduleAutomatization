@@ -9,9 +9,9 @@ from unittest.mock import AsyncMock, Mock, patch
 from fastapi.testclient import TestClient
 import httpx
 
-import automation_server as api
-import availability_monitor as monitor
-import telegram_bot as bot
+import barco.api.server as api
+import barco.monitoring.availability as monitor
+import barco.bot.telegram as bot
 
 
 CONFIG = dict(failure_checks=3, recovery_checks=2)

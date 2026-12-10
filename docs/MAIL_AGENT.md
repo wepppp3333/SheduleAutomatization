@@ -1,8 +1,12 @@
 # Почтовый агент: пилот в Лукоянове
 
+После переноса файлов стартовые файлы находятся в `scripts/windows/`;
+[структура и порядок обновления](PROJECT_LAYOUT.md). Старые локальные конфиги
+в корне сохраняются и имеют приоритет.
+
 ## Что реализовано
 
-`mail_agent.py` работает отдельно от Selenium и Barco. Каждые 3600 секунд он читает IMAP, проверяет отправителя и вложения. По умолчанию он только формирует отчёт. `--apply` включает реальные действия:
+`barco/mail/agent.py` работает отдельно от Selenium и Barco. Каждые 3600 секунд он читает IMAP, проверяет отправителя и вложения. По умолчанию он только формирует отчёт. `--apply` включает реальные действия:
 
 - Добавление `.torrent` в локальный qBittorrent, каталог `D:\films\<имя>_<хеш>`.
 - Распаковка KDM XML из ZIP/RAR/7z в `D:\keys\<хеш архива>` с сохранением имён XML и без изменения их содержимого.
@@ -52,7 +56,7 @@ py -m pip install -r requirements.txt
 Одноразовый отчёт с проверкой реального диска и qBittorrent:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\start_mail_agent.ps1 -Once -CheckQbit
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\windows\start_mail_agent.ps1 -Once -CheckQbit
 ```
 
 Этот вариант проверяет состояние клиента/диска и показывает кандидатов на очистку, но не удаляет их. Обычный отчёт без `-CheckQbit` проверяет только письма и содержимое вложений.
@@ -81,7 +85,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\start_mail_agent.ps1 -Once
 Локальная проверка сохранённых примеров, без сети:
 
 ```powershell
-py mail_agent.py --config mail_agent_config.example.json --eml-dir docs\fileemail
+py -m barco.mail.agent --config config/examples/mail_agent_config.example.json --eml-dir docs\fileemail
 ```
 
 Примеры писем и ключи исключены из Git и существуют только на предоставившем их компьютере.

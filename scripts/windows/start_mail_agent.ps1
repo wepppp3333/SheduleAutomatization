@@ -1,7 +1,7 @@
 param([switch]$Apply, [switch]$Once, [switch]$CheckQbit)
 $ErrorActionPreference = "Stop"
-Set-Location $PSScriptRoot
-$configPath = Join-Path $PSScriptRoot "mail_agent_config.json"
+. (Join-Path $PSScriptRoot "common.ps1")
+$configPath = Get-BarcoConfigPath "mail_agent_config.json"
 if (-not (Test-Path $configPath)) {
     throw "Copy mail_agent_config.example.json to mail_agent_config.json and configure it first."
 }
@@ -18,7 +18,7 @@ foreach ($name in $credentialNames) {
         if ($value) { [Environment]::SetEnvironmentVariable($name, $value, "Process") }
     }
 }
-$agentArguments = @("mail_agent.py", "--config", $configPath)
+$agentArguments = @("-m", "barco.mail.agent", "--config", $configPath)
 if ($Apply) { $agentArguments += "--apply" }
 if ($Once) { $agentArguments += "--once" }
 if ($CheckQbit) { $agentArguments += "--check-qbit" }

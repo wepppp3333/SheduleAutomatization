@@ -1,5 +1,9 @@
 # Пилот импорта одного CPL
 
+После переноса файлов стартовые файлы находятся в `scripts/windows/`;
+[структура и порядок обновления](PROJECT_LAYOUT.md). Старые локальные конфиги
+в корне сохраняются и имеют приоритет.
+
 Статус: реализован и проверен офлайн-тестами. На Лукоянове 10.12.2026 пользователь подтвердил начало первого импорта DIVA OV; наблюдение завершилось ошибкой рассинхронизации, затем пользователь отменил задачу и очистил очередь. Полный цикл до завершения ещё не подтверждён. Не включён в Telegram, API, автозагрузку или почтовый агент. Существующий отчёт остаётся без импорта, даже если в конфиге разрешён отдельный импортёр.
 
 ## Безопасный план
@@ -7,7 +11,7 @@
 Используется существующий `ingest_report_config.json` и те же переменные окружения, что у отчёта. Резерв `projector_reserve_gib` независим от диска D. По умолчанию `import_enabled` равен `false`, включая старые конфиги.
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\start_barco_import.ps1 -CplId "ТОЧНЫЙ-UUID-CPL"
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\windows\start_barco_import.ps1 -CplId "ТОЧНЫЙ-UUID-CPL"
 ```
 
 Без `-Apply` это только план: свежий отчёт со сканированием, Content и оценкой места. Реальные UUID берутся из отчёта, а не угадываются по похожим названиям. Один CPL и один локальный пакет за запуск; многокомпозиционные пакеты в этом пилоте исключены.
@@ -41,7 +45,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\start_barco_import.ps1 -Cp
 ## Проверка следующим запуском
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\start_barco_import.ps1 -CplId "ТОЧНЫЙ-UUID-CPL" -Status
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\windows\start_barco_import.ps1 -CplId "ТОЧНЫЙ-UUID-CPL" -Status
 ```
 
 Команда не требует `import_enabled: true`, не запускает импорт, сканирование Storage или торрент-операции. Открывает Ingest и сопоставляет точный сохранённый `job_id` и CPL ID. Состояния `pending`, `running`, `blocked`, `failed`, `canceled` записываются как наблюдались. Для `completed` требуется также наличие CPL в Content; иначе сохраняется `completed_unverified`. Если задача удалена, но CPL есть в Content — `completed`; если задача отсутствует и CPL не подтверждён — `not_found`, с отдельным `content_presence` (absent/unknown). Записи нет — `not_submitted`, без подключения к проектору. Ни один результат не разрешает автоматическую повторную отправку.
@@ -61,13 +65,13 @@ Telegram-команда импорта не добавлена. Пакетный
 План всех новых пакетов, без реального импорта:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\start_barco_import.ps1 -Batch
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\windows\start_barco_import.ps1 -Batch
 ```
 
 Проверка всех записанных статусов без сканирования Storage и без новых импортов:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\start_barco_import.ps1 -Batch -Status
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\windows\start_barco_import.ps1 -Batch -Status
 ```
 
 Для постановки всего набора существует отдельное сочетание `-Batch -Apply` плюс `import_enabled: true`; во время разработки оно на проекторе не запускалось. `-CplId` и `-Batch` несовместимы. Старые команды одного CPL сохранены.
@@ -106,7 +110,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\start_barco_import.ps1 -Ba
 Эквивалент в PowerShell:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\start_barco_import.ps1 -Batch -Apply -Watch -Notify
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\windows\start_barco_import.ps1 -Batch -Apply -Watch -Notify
 ```
 
 В конфиге отдельный `batch_import_interval_seconds` по умолчанию 7200 (2 часа), в том числе если поля ещё нет. Допускаются целые значения 60–86400. Первый проход сразу; следующий старт планируется через 2 часа от начала предыдущего (без перекрытия, без запуска девяти отдельных workers). Если проход длится дольше периода, следующий идёт после его завершения. Между проходами браузер закрыт, transfer.lock освобождён. Второй watcher блокируется отдельным batch_watch.lock. Конфиг читается заново перед каждым проходом; import_enabled=false запрещает следующие новые постановки, но уже отправленные задачи не отменяет.

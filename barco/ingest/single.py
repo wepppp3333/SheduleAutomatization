@@ -1,4 +1,5 @@
 """Single-CPL import pilot. Plan by default; never invoked by report or bot."""
+from barco.paths import config_path
 import argparse
 from datetime import datetime, timezone
 import hashlib
@@ -9,10 +10,10 @@ import os
 from pathlib import Path
 from uuid import UUID
 
-from barco_ingest import IngestUnavailable, open_ingest, projector_url, require_idle
-from ingest_report import (ARTIFACTS, annotate_content_space, build_report, load_config,
+from barco.ingest.browser import IngestUnavailable, open_ingest, projector_url, require_idle
+from barco.ingest.report import (ARTIFACTS, annotate_content_space, build_report, load_config,
                            local_packages, run_once)
-from mail_agent import Qbit, instance_lock, is_complete
+from barco.mail.agent import Qbit, instance_lock, is_complete
 
 logger = logging.getLogger('barco-import')
 
@@ -176,7 +177,7 @@ def import_one(config, cpl_id, journal_path=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--config', default='ingest_report_config.json')
+    parser.add_argument('--config', default=str(config_path('ingest_report_config.json')))
     parser.add_argument('--cpl-id', required=True, help='Exact CPL UUID, never a title')
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--apply', action='store_true', help='LIVE: submit once or check an existing journal entry')

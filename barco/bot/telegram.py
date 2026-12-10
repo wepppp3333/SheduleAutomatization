@@ -1,3 +1,4 @@
+from barco.paths import PROJECT_ROOT, config_path
 import asyncio
 from contextlib import suppress
 from datetime import datetime, timezone
@@ -7,7 +8,7 @@ import os
 from pathlib import Path
 
 import httpx
-from availability_monitor import COMPONENTS, STATES, load_config, poll_availability
+from barco.monitoring.availability import COMPONENTS, STATES, load_config, poll_availability
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.ext import (
     Application,
@@ -17,7 +18,7 @@ from telegram.ext import (
 )
 
 
-BASE_DIR = Path(__file__).resolve().parent
+BASE_DIR = PROJECT_ROOT
 BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "")
 ALLOWED_USER_IDS = {
     int(value.strip())
@@ -34,7 +35,7 @@ logger = logging.getLogger("barco-telegram-bot")
 
 
 def load_cinemas():
-    with (BASE_DIR / "cinemas.json").open(encoding="utf-8") as file:
+    with config_path("cinemas.json", BASE_DIR).open(encoding="utf-8") as file:
         return json.load(file)
 
 

@@ -1,5 +1,5 @@
 $ErrorActionPreference = "Stop"
-Set-Location $PSScriptRoot
+. (Join-Path $PSScriptRoot "common.ps1")
 
 $requiredVariables = @(
     "TELEGRAM_BOT_TOKEN",
@@ -12,4 +12,4 @@ foreach ($variable in $requiredVariables) {
     }
 }
 
-py telegram_bot.py
+py -m barco.bot.telegram

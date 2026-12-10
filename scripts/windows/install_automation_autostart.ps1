@@ -1,6 +1,7 @@
 $ErrorActionPreference = "Stop"
+. (Join-Path $PSScriptRoot "common.ps1")
 
-$launcher = Join-Path $PSScriptRoot "Start Barco API.cmd"
+$launcher = Join-Path $ProjectRoot "Start Barco API.cmd"
 if (-not (Test-Path $launcher)) {
     throw "Start Barco API.cmd was not found in the project directory."
 }
@@ -19,7 +20,7 @@ if ((Test-Path $shortcutPath) -and $shortcut.TargetPath -ne $launcher) {
 }
 
 $shortcut.TargetPath = $launcher
-$shortcut.WorkingDirectory = $PSScriptRoot
+$shortcut.WorkingDirectory = $ProjectRoot
 $shortcut.Description = "Start the Barco automation API after Windows sign-in"
 $shortcut.Save()
 

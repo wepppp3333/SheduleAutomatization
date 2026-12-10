@@ -1,7 +1,8 @@
 $ErrorActionPreference = "Stop"
+. (Join-Path $PSScriptRoot "common.ps1")
 
-$launcher = Join-Path $PSScriptRoot "Start Batch Import.cmd"
-$configPath = Join-Path $PSScriptRoot "ingest_report_config.json"
+$launcher = Join-Path $ProjectRoot "Start Batch Import.cmd"
+$configPath = Get-BarcoConfigPath "ingest_report_config.json"
 foreach ($path in @($launcher, $configPath, (Join-Path $PSScriptRoot "start_barco_import.ps1"))) {
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
         throw "Required file was not found: $path"
@@ -32,7 +33,7 @@ if ((Test-Path -LiteralPath $shortcutPath) -and $shortcut.TargetPath -ne $launch
 }
 $shortcut.TargetPath = $launcher
 $shortcut.Arguments = ""
-$shortcut.WorkingDirectory = $PSScriptRoot
+$shortcut.WorkingDirectory = $ProjectRoot
 $shortcut.WindowStyle = 7
 $shortcut.Description = "LIVE Barco batch import checks every two hours after Windows sign-in"
 $shortcut.Save()

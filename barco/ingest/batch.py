@@ -1,4 +1,5 @@
 """One Storage scan, ordered batch submission; report-only unless explicitly enabled."""
+from barco.paths import config_path
 import argparse
 from datetime import datetime, timezone
 import json
@@ -10,10 +11,10 @@ import re
 import time
 from uuid import uuid4
 
-from barco_import import Journal, check_torrents, identity, journal_key, observe_existing
-from barco_ingest import BUSY, IngestUnavailable, open_ingest, require_idle
-from ingest_report import ARTIFACTS, annotate_content_space, build_report, load_config, local_packages
-from mail_agent import Qbit, Store, instance_lock
+from barco.ingest.single import Journal, check_torrents, identity, journal_key, observe_existing
+from barco.ingest.browser import BUSY, IngestUnavailable, open_ingest, require_idle
+from barco.ingest.report import ARTIFACTS, annotate_content_space, build_report, load_config, local_packages
+from barco.mail.agent import Qbit, Store, instance_lock
 
 logger = logging.getLogger('barco-batch-import')
 
@@ -257,7 +258,7 @@ def run_worker(config_path, apply=False, status_only=False, watch=False, notify=
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--config', default='ingest_report_config.json')
+    parser.add_argument('--config', default=str(config_path('ingest_report_config.json')))
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--apply', action='store_true')
     mode.add_argument('--status', action='store_true')

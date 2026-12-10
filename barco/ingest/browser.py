@@ -1,4 +1,5 @@
 """Barco inspection/scanning plus an explicit single-CPL importer primitive."""
+from barco.paths import PROJECT_ROOT, config_path
 from contextlib import contextmanager
 from datetime import datetime, timezone
 import os
@@ -13,7 +14,7 @@ from selenium.webdriver.support.ui import Select
 from selenium.webdriver.common.by import By
 from selenium.common.exceptions import ElementNotInteractableException
 
-from barco_player_control import build_driver, login, DEFAULT_BARCO_URL
+from barco.player.control import build_driver, login, DEFAULT_BARCO_URL
 
 
 COUNTERS = ('pending', 'running', 'completed', 'failed', 'canceled', 'blocked')
@@ -30,7 +31,7 @@ def disk_values_ready(free, used):
 def capture_error(driver):
     """Keep local visual diagnostics without exporting HTML or FTP credentials."""
     try:
-        directory = Path(__file__).resolve().parent / 'automation_artifacts' / 'ingest_report'
+        directory = PROJECT_ROOT / 'automation_artifacts' / 'ingest_report'
         directory.mkdir(parents=True, exist_ok=True)
         name = 'ingest_error_' + datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S_%fZ') + '.png'
         path = directory / name

@@ -1,5 +1,5 @@
 $ErrorActionPreference = "Stop"
-Set-Location $PSScriptRoot
+. (Join-Path $PSScriptRoot "common.ps1")
 
 if (-not $env:BARCO_API_TOKEN) {
     $env:BARCO_API_TOKEN = [Environment]::GetEnvironmentVariable("BARCO_API_TOKEN", "User")
@@ -76,7 +76,7 @@ if ($env:BARCO_TAILSCALE_KEEPALIVE_IP) {
 # Listen on every local interface so Windows accepts connections arriving
 # through the Tailscale adapter as well as local health checks.
 try {
-    py -m uvicorn automation_server:app --host 0.0.0.0 --port 8080
+    py -m uvicorn barco.api.server:app --host 0.0.0.0 --port 8080
 } finally {
     if ($keepaliveJob) {
         $keepaliveJob | Stop-Job

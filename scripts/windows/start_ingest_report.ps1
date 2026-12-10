@@ -1,7 +1,7 @@
 param([switch]$Watch, [switch]$Notify, [switch]$ScanStorage)
 $ErrorActionPreference = "Stop"
-Set-Location $PSScriptRoot
-$configPath = Join-Path $PSScriptRoot "ingest_report_config.json"
+. (Join-Path $PSScriptRoot "common.ps1")
+$configPath = Get-BarcoConfigPath "ingest_report_config.json"
 if (-not (Test-Path $configPath)) {
     throw "Copy ingest_report_config.example.json to ingest_report_config.json and configure it first."
 }
@@ -15,7 +15,7 @@ foreach ($name in @($config.qbit_username_env, $config.qbit_password_env, "BARCO
         if ($value) { [Environment]::SetEnvironmentVariable($name, $value, "Process") }
     }
 }
-$reportArguments = @("ingest_report.py", "--config", $configPath)
+$reportArguments = @("-m", "barco.ingest.report", "--config", $configPath)
 if ($Watch) { $reportArguments += "--watch" }
 if ($Notify) { $reportArguments += "--notify" }
 if ($ScanStorage) { $reportArguments += "--scan-storage" }

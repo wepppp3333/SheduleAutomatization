@@ -7,9 +7,9 @@ import unittest
 from unittest.mock import Mock, patch
 import zipfile
 
-from mail_agent import (Agent, Store, acknowledge_event, cleanup_candidates, ensure_space,
+from barco.mail.agent import (Agent, Store, acknowledge_event, cleanup_candidates, ensure_space,
                         load_config, pending_events, required_space, sender_allowed)
-from mail_content import archive_kdms, safe_parts, torrent_metadata
+from barco.mail.content import archive_kdms, safe_parts, torrent_metadata
 
 XML = b'''<DCinemaSecurityMessage xmlns="http://www.smpte-ra.org/schemas/430-3/2006/ETM">
 <ContentTitleText>Film_OV</ContentTitleText><CompositionPlaylistId>urn:uuid:example</CompositionPlaylistId>
@@ -78,11 +78,11 @@ class ContentTests(unittest.TestCase):
 
     def test_external_7z_bounded_and_validated(self):
         listing=b'Path = key.xml\nSize = ' + str(len(XML)).encode() + b'\nEncrypted = -\nFolder = -\n'
-        with patch('mail_content._bounded_run', side_effect=[listing, XML]) as run:
+        with patch('barco.mail.content._bounded_run', side_effect=[listing, XML]) as run:
             result=archive_kdms(b"7z\xbc\xaf\x27\x1c" + b'dummy', 'keys.7z', '/fake/7z')
             self.assertEqual(result[0][1], XML)
             self.assertIn('-spd', run.call_args_list[1].args[0])
-        with patch('mail_content._bounded_run', return_value=b'Path = ../bad.xml\nSize = 1\n'):
+        with patch('barco.mail.content._bounded_run', return_value=b'Path = ../bad.xml\nSize = 1\n'):
             with self.assertRaises(ValueError): archive_kdms(b'Rar!\x1a\x07fake', 'keys.rar', '/fake/7z')
 
 
@@ -91,7 +91,7 @@ class AgentTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.root = Path(self.temp.name)
         self.store = Store(self.root / 'state.sqlite3')
-        self.config = load_config('mail_agent_config.example.json')
+        self.config = load_config('config/examples/mail_agent_config.example.json')
         self.config.update(keys_dir=str(self.root/'keys'), films_dir=str(self.root/'films'))
         (self.root/'films').mkdir()
 
@@ -197,14 +197,14 @@ class AgentTests(unittest.TestCase):
         qbit=Mock()
         qbit.all.return_value=[self.make_torrent('old',1)]
         qbit.files.return_value=[{'name':'old.mxf'}]
-        with patch('mail_agent.shutil.disk_usage',return_value=Mock(free=0,total=10000)):
+        with patch('barco.mail.agent.shutil.disk_usage',return_value=Mock(free=0,total=10000)):
             self.assertFalse(ensure_space(qbit,self.root/'films',120,100,False,self.store,'one'))
         qbit.delete.assert_not_called()
 
     def test_impossible_capacity_does_not_delete_anything(self):
         qbit=Mock()
         qbit.all.return_value=[]
-        with patch('mail_agent.shutil.disk_usage',return_value=Mock(free=50,total=100)):
+        with patch('barco.mail.agent.shutil.disk_usage',return_value=Mock(free=50,total=100)):
             self.assertFalse(ensure_space(qbit,self.root/'films',120,100,True,self.store,'one'))
         qbit.delete.assert_not_called()
 
@@ -212,8 +212,8 @@ class AgentTests(unittest.TestCase):
         qbit=Mock()
         qbit.all.return_value=[self.make_torrent('old',1),self.make_torrent('new',2)]
         qbit.files.side_effect=lambda key:[{'name':key+'.mxf'}]
-        with patch('mail_agent.shutil.disk_usage',return_value=Mock(free=0,total=1000)), \
-             patch('mail_agent.time.monotonic',side_effect=[0,31]):
+        with patch('barco.mail.agent.shutil.disk_usage',return_value=Mock(free=0,total=1000)), \
+             patch('barco.mail.agent.time.monotonic',side_effect=[0,31]):
             with self.assertRaises(ValueError):
                 ensure_space(qbit,self.root/'films',120,100,True,self.store,'one')
         qbit.delete.assert_called_once_with('old')
@@ -227,7 +227,7 @@ class AgentTests(unittest.TestCase):
         qbit.all.side_effect=lambda:list(remaining)
         qbit.files.side_effect=lambda key:[{'name':key+'.mxf'}]
         qbit.delete.side_effect=lambda key:remaining.remove(next(x for x in remaining if x['hash']==key))
-        with patch('mail_agent.shutil.disk_usage',side_effect=lambda _:Mock(free=0 if len(remaining)==2 else 500,total=1000)):
+        with patch('barco.mail.agent.shutil.disk_usage',side_effect=lambda _:Mock(free=0 if len(remaining)==2 else 500,total=1000)):
             self.assertTrue(ensure_space(qbit,self.root/'films',120,100,True,self.store,'one'))
         qbit.delete.assert_called_once_with('old')
 
@@ -254,13 +254,13 @@ class RetryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             store=Store(Path(folder)/'state.sqlite3')
             try:
-                config=load_config('mail_agent_config.example.json')
+                config=load_config('config/examples/mail_agent_config.example.json')
                 config['keys_dir']=str(Path(folder)/'keys')
                 raw=email(('film.torrent',torrent()),('keys.zip',archive()))
                 first=FakeIMAP(raw)
                 agent=Agent(config,store,apply=True)
-                with patch('mail_agent.credentials',return_value=('test','secret')), \
-                     patch('mail_agent.imaplib.IMAP4_SSL',return_value=first):
+                with patch('barco.mail.agent.credentials',return_value=('test','secret')), \
+                     patch('barco.mail.agent.imaplib.IMAP4_SSL',return_value=first):
                     self.assertFalse(agent.check_mail())
                 self.assertTrue(first.readonly)
                 self.assertIn('(BODY.PEEK[])',first.fetches)
@@ -269,8 +269,8 @@ class RetryTests(unittest.TestCase):
                 second=FakeIMAP(raw,search=b'')
                 qbit=Mock()
                 qbit.all.return_value=[{'hash':torrent_metadata(torrent())['infohash']}]
-                with patch('mail_agent.credentials',return_value=('test','secret')), \
-                     patch('mail_agent.imaplib.IMAP4_SSL',return_value=second):
+                with patch('barco.mail.agent.credentials',return_value=('test','secret')), \
+                     patch('barco.mail.agent.imaplib.IMAP4_SSL',return_value=second):
                     self.assertTrue(Agent(config,store,apply=True,qbit=qbit).check_mail())
                 self.assertEqual(store.db.execute('SELECT count(*) FROM retries').fetchone()[0],0)
                 qbit.add.assert_not_called()

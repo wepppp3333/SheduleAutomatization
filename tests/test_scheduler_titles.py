@@ -7,8 +7,8 @@ from unittest.mock import Mock
 
 
 def scheduler_functions():
-    # Importing the entry point would start real browser automation.
-    path = Path(__file__).resolve().parents[1] / "barco_open_chrome.py"
+    # Extract only the helpers used by these focused unit tests.
+    path = Path(__file__).resolve().parents[1] / "barco/scheduler/automation.py"
     tree = ast.parse(path.read_text(encoding="utf-8"))
     names = {"normalize_title", "titles_match", "schedule_show"}
     module = ast.Module(
