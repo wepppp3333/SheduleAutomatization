@@ -269,7 +269,7 @@ def report_text(report):
     if queue:
         lines.append('Ingest: ' + ', '.join(f'{key}={value}' for key, value in queue['counts'].items()))
         if not queue['jobs'] and queue.get('empty_confirmed') is True:
-            lines.append('Пустая очередь Ingest подтверждена свежим успешным ответом сервера.')
+            lines.append('Пустая очередь Ingest подтверждена сообщением Barco и шестью нулевыми счётчиками.')
     else:
         lines.append('Ingest: состояние неизвестно.')
     lines.extend([

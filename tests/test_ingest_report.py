@@ -157,12 +157,43 @@ class QueueTests(unittest.TestCase):
     def test_empty_ui_not_used_as_idle_permit(self):
         with self.assertRaises(IngestUnavailable): require_idle(snapshot())
 
-    def test_server_confirmed_empty_queue_is_idle(self):
+    def test_ui_confirmed_empty_queue_is_idle(self):
         value = snapshot()
         value.update(empty_confirmed=True, counters_verified=True)
         self.assertIs(require_idle(value), value)
         value['counters_verified'] = False
         with self.assertRaises(IngestUnavailable): require_idle(value)
+
+    def test_explicit_empty_state_must_stabilize_before_ready(self):
+        driver = Mock()
+        driver.find_elements.return_value = [Mock()]
+        value = snapshot()
+        value.update(empty_confirmed=True, counters_verified=True)
+        inspector = IngestInspector(driver)
+        def poll(callback):
+            self.assertFalse(callback(driver))
+            return callback(driver)
+        with patch.object(inspector, 'snapshot', return_value=value), \
+             patch('barco_ingest.WebDriverWait') as wait, \
+             patch('barco_ingest.time.monotonic', side_effect=[10, 13]):
+            wait.return_value.until.side_effect = poll
+            self.assertEqual(inspector.wait_ready(), value)
+
+    def test_zero_counters_without_empty_message_never_become_ready(self):
+        driver = Mock()
+        driver.find_elements.return_value = [Mock()]
+        inspector = IngestInspector(driver)
+        value = snapshot()
+        value.update(empty_confirmed=False, counters_verified=True)
+        def poll(callback):
+            for _ in range(3): self.assertFalse(callback(driver))
+            raise TimeoutError()
+        with patch.object(inspector, 'snapshot', return_value=value), \
+             patch('barco_ingest.WebDriverWait') as wait, patch('barco_ingest.capture_error'):
+            wait.return_value.until.side_effect = poll
+            with self.assertRaisesRegex(IngestUnavailable, 'явное сообщение Barco'):
+                inspector.wait_ready()
+        driver.refresh.assert_not_called()
 
     def test_empty_confirmation_never_overrides_busy_or_loading(self):
         value = snapshot('running')

@@ -158,11 +158,13 @@ for (const name of names) {
 }
 const loading = Array.from(document.querySelectorAll('.spinContainer')).some(el =>
     el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden');
-const receipt = window.__barcoQueueReceipt;
-const age = receipt ? performance.now() - receipt.at : -1;
+const emptyMessage = container.querySelector('#noIngestJobsMessage[data-tr="NO_INGEST_JOB_PENDING"]');
+const search = document.getElementById('ingestSearch');
 const emptyConfirmed = !loading && countersVerified && jobs.length === 0
  && Object.values(counts).every(count => count === 0)
- && receipt?.version === 1 && receipt.count === 0 && age >= 0 && age <= 60000;
+ && !!emptyMessage && !!emptyMessage.getClientRects().length
+ && getComputedStyle(emptyMessage).visibility !== 'hidden'
+ && !!emptyMessage.textContent.trim() && !!search && !search.value.trim();
 return {counts, state_names: stateNames, jobs, loading, counters_verified: countersVerified,
  empty_confirmed: emptyConfirmed};
 ''')
@@ -225,7 +227,7 @@ return {counts, state_names: stateNames, jobs, loading, counters_verified: count
                 value = self.snapshot()
                 if not value['jobs'] and value.get('empty_confirmed') is not True:
                     stable['signature'] = None
-                    stable['reason'] = 'Ожидается подтверждённый ответ сервера о пустой очереди Ingest'
+                    stable['reason'] = 'Ожидается явное сообщение Barco о пустой очереди Ingest'
                     return False
             except IngestUnavailable as error:
                 stable['reason'] = str(error)
@@ -513,8 +515,6 @@ def open_ingest(config):
             url = projector_url(config)
             driver = build_driver(headless=config.get('browser_headless', True))
             driver.set_page_load_timeout(60)
-            observer = Path(__file__).with_name('ingest_queue_observer.js').read_text(encoding='utf-8')
-            driver.execute_cdp_cmd('Page.addScriptToEvaluateOnNewDocument', {'source': observer})
             login(driver, url)
             driver.get(url + '/#sms/ingest')
             inspector = IngestInspector(driver)
