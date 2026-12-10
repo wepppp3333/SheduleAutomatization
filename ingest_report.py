@@ -75,6 +75,9 @@ def load_config(path):
             raise ValueError('Duplicate CPL in import film groups')
         normalised[target] = label.strip()
     value['import_film_groups'] = normalised
+    batch_interval = value.setdefault('batch_import_interval_seconds', 7200)
+    if type(batch_interval) is not int or not 60 <= batch_interval <= 86400:
+        raise ValueError('batch_import_interval_seconds must be an integer between 60 and 86400')
     value.setdefault('browser_headless', False)
     if type(value['browser_headless']) is not bool:
         raise ValueError('Invalid browser_headless setting')

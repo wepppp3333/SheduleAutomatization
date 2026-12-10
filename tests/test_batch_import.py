@@ -273,5 +273,64 @@ class BatchQueueTests(unittest.TestCase):
                 button.click.assert_not_called()
 
 
+class WorkerTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.config = dict(cinema='Test', import_enabled=True, batch_import_interval_seconds=7200)
+
+    def test_live_worker_first_run_then_two_hour_period_without_overlap(self):
+        with patch.object(batch, 'load_config', return_value=self.config), \
+             patch.object(batch, 'run_batch', return_value=dict(state='submitted', cinema='Test')) as run, \
+             patch.object(batch, 'save_result'), patch('barco_batch_import.time.monotonic', side_effect=[100, 102]), \
+             patch('barco_batch_import.time.sleep', side_effect=KeyboardInterrupt) as sleep:
+            with self.assertRaises(KeyboardInterrupt):
+                batch.run_worker('config.json', apply=True, watch=True)
+        run.assert_called_once_with(self.config, apply=True, status_only=False)
+        sleep.assert_called_once_with(7198)
+
+    def test_config_is_reloaded_between_cycles_and_live_flag_not_inferred(self):
+        disabled = dict(self.config, import_enabled=False)
+        with patch.object(batch, 'load_config', side_effect=[self.config, disabled]) as load, \
+             patch.object(batch, 'run_batch', return_value=dict(state='statuses_only', cinema='Test')) as run, \
+             patch.object(batch, 'save_result'), patch('barco_batch_import.time.monotonic', side_effect=[0, 1, 7200, 7201]), \
+             patch('barco_batch_import.time.sleep', side_effect=[None, KeyboardInterrupt]):
+            with self.assertRaises(KeyboardInterrupt): batch.run_worker('config.json', watch=True)
+        self.assertEqual(load.call_count, 2)
+        self.assertEqual(run.call_args.kwargs, dict(apply=False, status_only=False))
+        self.assertFalse(run.call_args.args[0]['import_enabled'])
+
+    def test_transient_error_waits_until_next_period(self):
+        with patch.object(batch, 'load_config', return_value=self.config), \
+             patch.object(batch, 'run_batch', side_effect=IngestUnavailable('Offline')) as run, \
+             patch.object(batch, 'save_result') as save, \
+             patch('barco_batch_import.time.monotonic', side_effect=[0, 2]), \
+             patch('barco_batch_import.time.sleep', side_effect=KeyboardInterrupt) as sleep:
+            with self.assertRaises(KeyboardInterrupt): batch.run_worker('config.json', apply=True, watch=True)
+        run.assert_called_once()
+        self.assertEqual(save.call_args.args[0]['state'], 'error')
+        sleep.assert_called_once_with(7198)
+
+    def test_notifications_ignore_timestamps_but_include_status_changes(self):
+        result = dict(state='statuses_only', cinema='Test', mode='apply', jobs=[
+            dict(cpl_id=cpl(1), job_id='job', state='pending', updated_at='first')])
+        with patch.object(batch, 'ARTIFACTS', self.root), patch.object(batch, 'Store') as store:
+            batch.notify_result(result)
+            result['jobs'][0]['updated_at'] = 'later'
+            batch.notify_result(result)
+            self.assertEqual(store.return_value.event.call_count, 1)
+            result['jobs'][0]['state'] = 'running'
+            batch.notify_result(result)
+            self.assertEqual(store.return_value.event.call_count, 2)
+
+    def test_notify_failure_does_not_repeat_submitted_import(self):
+        with patch.object(batch, 'load_config', return_value=self.config), \
+             patch.object(batch, 'run_batch', return_value=dict(state='submitted', cinema='Test')) as run, \
+             patch.object(batch, 'save_result'), patch.object(batch, 'notify_result', side_effect=RuntimeError()):
+            self.assertEqual(batch.run_worker('config.json', apply=True, notify=True), 0)
+        run.assert_called_once()
+
+
 if __name__ == '__main__':
     unittest.main()

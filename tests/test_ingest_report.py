@@ -111,6 +111,17 @@ class QueueTests(unittest.TestCase):
                 with self.subTest(value=value), self.assertRaises(ValueError):
                     report.load_config(path)
 
+    def test_batch_worker_interval_defaults_to_two_hours_and_validates(self):
+        config = dict(cinema='Test', qbit_url='http://127.0.0.1:8081',
+                      qbit_username_env='USER', qbit_password_env='PASS', films_dir='D:/')
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'config.json'
+            path.write_text(json.dumps(config))
+            self.assertEqual(report.load_config(path)['batch_import_interval_seconds'], 7200)
+            for value in (0, -1, True, 7200.5, '7200', 86401):
+                path.write_text(json.dumps(dict(config, batch_import_interval_seconds=value)))
+                with self.subTest(value=value), self.assertRaises(ValueError): report.load_config(path)
+
     def test_projector_reserve_is_independent_of_download_reserve(self):
         observation = {'content': {'items': ['other'], 'complete': True}, 'free_text': '265.23 GB'}
         statuses = []

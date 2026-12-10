@@ -1,4 +1,4 @@
-param([string]$CplId, [switch]$Batch, [switch]$Apply, [switch]$Status)
+param([string]$CplId, [switch]$Batch, [switch]$Apply, [switch]$Status, [switch]$Watch, [switch]$Notify)
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
 $configPath = Join-Path $PSScriptRoot "ingest_report_config.json"
@@ -13,6 +13,7 @@ foreach ($name in @($config.qbit_username_env, $config.qbit_password_env, "BARCO
 }
 if ($Apply -and $Status) { throw "Choose Apply OR Status, not both." }
 if (($Batch -and $CplId) -or (-not $Batch -and -not $CplId)) { throw "Choose Batch OR CplId." }
+if (($Watch -or $Notify) -and -not $Batch) { throw "Watch/Notify require Batch." }
 if ($Batch) {
     $arguments = @("barco_batch_import.py", "--config", $configPath)
 } else {
@@ -20,5 +21,7 @@ if ($Batch) {
 }
 if ($Apply) { $arguments += "--apply" }
 if ($Status) { $arguments += "--status" }
+if ($Watch) { $arguments += "--watch" }
+if ($Notify) { $arguments += "--notify" }
 py @arguments
 exit $LASTEXITCODE

@@ -2,16 +2,18 @@
 import argparse
 from datetime import datetime, timezone
 import json
+import hashlib
 import logging
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 import re
+import time
 from uuid import uuid4
 
 from barco_import import Journal, check_torrents, identity, journal_key, observe_existing
 from barco_ingest import BUSY, IngestUnavailable, open_ingest, require_idle
 from ingest_report import ARTIFACTS, annotate_content_space, build_report, load_config, local_packages
-from mail_agent import Qbit, instance_lock
+from mail_agent import Qbit, Store, instance_lock
 
 logger = logging.getLogger('barco-batch-import')
 
@@ -188,12 +190,79 @@ def save_result(result):
         temporary.unlink(missing_ok=True)
 
 
+def notify_result(result):
+    """One durable digest per business-state change, not per timestamp/progress tick."""
+    semantic = dict(cinema=result.get('cinema'), state=result['state'], mode=result.get('mode'),
+        reason=result.get('reason'),
+        jobs=sorted((entry.get('cpl_id'), entry.get('job_id'), entry['state']) for entry in result.get('jobs', [])),
+        packages=[(item['cpl_id'], item['film']) for item in result.get('packages', [])])
+    fingerprint = hashlib.sha256(json.dumps(semantic, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
+    path = ARTIFACTS / 'batch_notification.json'
+    previous = json.loads(path.read_text(encoding='utf-8')) if path.exists() else {}
+    if previous.get('fingerprint') == fingerprint:
+        return
+    sequence = previous.get('sequence', 0) + 1
+    states = {}
+    for entry in result.get('jobs', []):
+        states[entry['state']] = states.get(entry['state'], 0) + 1
+    text = f"{result.get('cinema', 'Barco')}: Импорт пакетов — {result['state']}\n"
+    text += 'Статусы: ' + (', '.join(f'{key}: {value}' for key, value in sorted(states.items())) or 'нет задач')
+    if result.get('packages'):
+        text += '\nПакетов в плане/наборе: ' + str(len(result['packages']))
+    if result.get('reason'):
+        text += '\nПричина: ' + result['reason']
+    text += '\nЖурнал: automation_artifacts/ingest_report/barco_batch_import.log'
+    store = Store()
+    try:
+        store.event(f'batch-import:{sequence}:{fingerprint}', text)
+    finally:
+        store.close()
+    temporary = path.with_suffix('.tmp')
+    temporary.write_text(json.dumps(dict(fingerprint=fingerprint, sequence=sequence)), encoding='utf-8')
+    temporary.replace(path)
+
+
+def run_worker(config_path, apply=False, status_only=False, watch=False, notify=False):
+    interval = 7200
+    while True:
+        started = time.monotonic()
+        cinema = 'Barco'
+        try:
+            config = load_config(config_path)
+            cinema = config['cinema']
+            interval = config['batch_import_interval_seconds']
+            result = run_batch(config, apply=apply, status_only=status_only)
+        except Exception as error:
+            reason = str(error) if isinstance(error, IngestUnavailable) else type(error).__name__
+            result = dict(state='error', cinema=cinema, reason=reason,
+                          created_at=datetime.now(timezone.utc).isoformat())
+            logger.error('Набор остановлен: %s', reason)
+        save_result(result)
+        if not apply:
+            logger.info('Импорт НЕ запускался: %s', 'проверка статусов' if status_only else 'только план')
+        for position, item in enumerate(result.get('packages', []), 1):
+            logger.info('%s. Фильм %s; пакет %s; CPL %s', position, item['film'], item['folder'], item['cpl_id'])
+        logger.info('Набор: %s', json.dumps(result, ensure_ascii=False))
+        if notify:
+            try:
+                notify_result(result)
+            except Exception as error:
+                logger.warning('Уведомление не поставлено в очередь (%s)', type(error).__name__)
+        if not watch:
+            return 1 if result['state'] in ('error', 'interrupted', 'blocked') else 0
+        delay = max(0, interval - (time.monotonic() - started))
+        logger.info('Следующая проверка через %.0f секунд; период %s секунд', delay, interval)
+        time.sleep(delay)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--config', default='ingest_report_config.json')
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--apply', action='store_true')
     mode.add_argument('--status', action='store_true')
+    parser.add_argument('--watch', action='store_true', help='Repeat at configured interval (default 7200 seconds)')
+    parser.add_argument('--notify', action='store_true', help='Queue changed summaries for the central Telegram bot')
     args = parser.parse_args()
     ARTIFACTS.mkdir(parents=True, exist_ok=True)
     logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(message)s', handlers=[
@@ -201,14 +270,10 @@ def main():
             maxBytes=5*1024*1024, backupCount=3, encoding='utf-8')])
     logging.getLogger('httpx').setLevel(logging.WARNING)
     try:
-        result = run_batch(load_config(args.config), apply=args.apply, status_only=args.status)
-        save_result(result)
-        if not args.apply:
-            logger.info('Импорт НЕ запускался: %s', 'проверка статусов' if args.status else 'только план')
-        for position, item in enumerate(result.get('packages', []), 1):
-            logger.info('%s. Фильм %s; пакет %s; CPL %s', position, item['film'], item['folder'], item['cpl_id'])
-        logger.info('Набор: %s', json.dumps(result, ensure_ascii=False))
-        return 1 if result['state'] in ('interrupted', 'blocked') else 0
+        if args.watch:
+            with instance_lock(ARTIFACTS / 'batch_watch.lock'):
+                return run_worker(args.config, args.apply, args.status, True, args.notify)
+        return run_worker(args.config, args.apply, args.status, False, args.notify)
     except KeyboardInterrupt:
         logger.warning('Постановка остановлена оператором; задачи на проекторе не отменялись, журнал сохранён')
         return 130

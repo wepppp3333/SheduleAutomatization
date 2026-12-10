@@ -9,6 +9,7 @@
   "projector_reserve_gib": 100,
   "import_enabled": false,
   "import_film_groups": {},
+  "batch_import_interval_seconds": 7200,
   "interval_seconds": 60,
   "browser_headless": false,
   "scan_storage": true,
