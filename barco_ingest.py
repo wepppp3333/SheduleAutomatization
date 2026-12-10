@@ -94,7 +94,7 @@ def require_idle(snapshot):
         raise IngestBusy('Идёт или ожидается импорт в проектор; скачивание и очистка отложены')
     if snapshot.get('counters_verified', True) is not True:
         raise IngestUnavailable('Счётчики Ingest не подтвердились; новые операции отложены')
-    if not snapshot['jobs']:
+    if not snapshot['jobs'] and snapshot.get('empty_confirmed') is not True:
         # A fresh UI with six default zeroes can also mean its data request failed.
         raise IngestUnavailable('Пустая очередь Ingest не подтверждена; скачивание отложено')
     return snapshot
@@ -158,7 +158,13 @@ for (const name of names) {
 }
 const loading = Array.from(document.querySelectorAll('.spinContainer')).some(el =>
     el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden');
-return {counts, state_names: stateNames, jobs, loading, counters_verified: countersVerified};
+const receipt = window.__barcoQueueReceipt;
+const age = receipt ? performance.now() - receipt.at : -1;
+const emptyConfirmed = !loading && countersVerified && jobs.length === 0
+ && Object.values(counts).every(count => count === 0)
+ && receipt?.version === 1 && receipt.count === 0 && age >= 0 && age <= 60000;
+return {counts, state_names: stateNames, jobs, loading, counters_verified: countersVerified,
+ empty_confirmed: emptyConfirmed};
 ''')
             if isinstance(raw, dict) and raw.get('inspection_error') in (
                     'queue_hidden', 'missing_counter_label',
@@ -217,6 +223,10 @@ return {counts, state_names: stateNames, jobs, loading, counters_verified: count
                     stable['signature'] = None
                     return False
                 value = self.snapshot()
+                if not value['jobs'] and value.get('empty_confirmed') is not True:
+                    stable['signature'] = None
+                    stable['reason'] = 'Ожидается подтверждённый ответ сервера о пустой очереди Ingest'
+                    return False
             except IngestUnavailable as error:
                 stable['reason'] = str(error)
                 stable['signature'] = None
@@ -503,6 +513,8 @@ def open_ingest(config):
             url = projector_url(config)
             driver = build_driver(headless=config.get('browser_headless', True))
             driver.set_page_load_timeout(60)
+            observer = Path(__file__).with_name('ingest_queue_observer.js').read_text(encoding='utf-8')
+            driver.execute_cdp_cmd('Page.addScriptToEvaluateOnNewDocument', {'source': observer})
             login(driver, url)
             driver.get(url + '/#sms/ingest')
             inspector = IngestInspector(driver)

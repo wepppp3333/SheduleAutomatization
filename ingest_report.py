@@ -268,6 +268,8 @@ def report_text(report):
              'Missing key не блокирует импорт: KDM проверяется отдельно для показа.']
     if queue:
         lines.append('Ingest: ' + ', '.join(f'{key}={value}' for key, value in queue['counts'].items()))
+        if not queue['jobs'] and queue.get('empty_confirmed') is True:
+            lines.append('Пустая очередь Ingest подтверждена свежим успешным ответом сервера.')
     else:
         lines.append('Ingest: состояние неизвестно.')
     lines.extend([
@@ -362,6 +364,12 @@ def run_once(config, scan_cache=None):
         try:
             with open_ingest(config) as inspector:
                 snapshot = inspector.snapshot()
+                if not snapshot['jobs'] and snapshot.get('empty_confirmed') is not True:
+                    # A new page may still be receiving its first queue response.
+                    try:
+                        snapshot = inspector.require_idle()
+                    except IngestUnavailable:
+                        snapshot = inspector.snapshot()
                 if (config.get('scan_storage', False)
                         and snapshot.get('counters_verified', True) is not True
                         and not any(snapshot['counts'][key] for key in BUSY)):

@@ -157,6 +157,21 @@ class QueueTests(unittest.TestCase):
     def test_empty_ui_not_used_as_idle_permit(self):
         with self.assertRaises(IngestUnavailable): require_idle(snapshot())
 
+    def test_server_confirmed_empty_queue_is_idle(self):
+        value = snapshot()
+        value.update(empty_confirmed=True, counters_verified=True)
+        self.assertIs(require_idle(value), value)
+        value['counters_verified'] = False
+        with self.assertRaises(IngestUnavailable): require_idle(value)
+
+    def test_empty_confirmation_never_overrides_busy_or_loading(self):
+        value = snapshot('running')
+        value['empty_confirmed'] = True
+        with self.assertRaises(IngestBusy): require_idle(value)
+        value = snapshot()
+        value.update(empty_confirmed=True, loading=True)
+        with self.assertRaises(IngestUnavailable): require_idle(value)
+
     def test_completed_history_allowed(self):
         require_idle(snapshot('completed'))
 
