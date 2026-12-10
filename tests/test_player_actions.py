@@ -200,7 +200,7 @@ class TimerTests(unittest.TestCase):
         response = client.post('/player/cancel-resume', headers={'X-API-Key': 'test'})
         self.assertEqual(response.json()['status'], 'cancelled')
         self.assertTrue(api.timer_cancel.is_set())
-        self.assertEqual(json.loads(api.TIMER_PATH.read_text())['status'], 'cancelled')
+        self.assertEqual(json.loads(api.TIMER_PATH.read_text(encoding='utf-8'))['status'], 'cancelled')
 
     def test_menu_exposes_requested_actions(self):
         data = [row[0].callback_data for row in bot.main_keyboard().inline_keyboard]

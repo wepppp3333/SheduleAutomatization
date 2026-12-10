@@ -31,7 +31,7 @@ def snapshot(state=None):
 
 class QueueTests(unittest.TestCase):
     def test_observed_running_to_completed_without_attribute_redraw(self):
-        frames = json.loads((Path(__file__).parent / 'fixtures' / 'ingest_visual_states.json').read_text())
+        frames = json.loads((Path(__file__).parent / 'fixtures' / 'ingest_visual_states.json').read_text(encoding='utf-8'))
         for frame in frames:
             with self.subTest(phase=frame['phase']):
                 value = snapshot(frame['count_state'])
@@ -474,7 +474,7 @@ class PackageTests(unittest.TestCase):
 
     def test_assetmap_external_or_missing_reference_rejected(self):
         path = self.package / 'ASSETMAP'
-        original = path.read_text()
+        original = path.read_text(encoding='utf-8')
         path.write_text(original.replace('film.mxf', '../other.mxf'))
         for item in self.files:
             if item['name'].endswith('ASSETMAP'): item['size'] = path.stat().st_size

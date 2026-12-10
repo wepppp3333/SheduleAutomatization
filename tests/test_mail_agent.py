@@ -170,14 +170,21 @@ class AgentTests(unittest.TestCase):
         qbit.files.side_effect=lambda key:[{'name':'shared.mxf'}]
         self.assertEqual(cleanup_candidates(qbit,torrents,self.root/'films'),[])
 
-    def test_keep_tag_and_symlink_escape(self):
+    def test_keep_tag_excludes_cleanup(self):
         torrents=[self.make_torrent('keep',1)]
         torrents[0]['tags']='keep'
         qbit=Mock()
         self.assertEqual(cleanup_candidates(qbit,torrents,self.root/'films'),[])
-        torrents[0]['tags']=''
+    def test_symlink_escape_excludes_cleanup(self):
+        torrents=[self.make_torrent('link',1)]
+        qbit=Mock()
         outside=self.root/'outside'; outside.mkdir()
-        (self.root/'films'/'link').symlink_to(outside,target_is_directory=True)
+        try:
+            (self.root/'films'/'link').symlink_to(outside,target_is_directory=True)
+        except OSError as error:
+            if getattr(error, 'winerror', None) == 1314:
+                self.skipTest('Windows user cannot create symlinks; no elevation required for normal operation')
+            raise
         qbit.files.return_value=[{'name':'link/film.mxf'}]
         self.assertEqual(cleanup_candidates(qbit,torrents,self.root/'films'),[])
 

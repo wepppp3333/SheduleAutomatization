@@ -7,6 +7,7 @@ import ipaddress
 import json
 import logging
 import os
+import platform
 from pathlib import Path
 import re
 import shutil
@@ -68,7 +69,7 @@ async def local_network_health(hosts):
     except (ValueError, KeyError, TypeError):
         return 'unknown'
     # This central installation runs on macOS, where VPSUS can override routes.
-    if os.uname().sysname != 'Darwin':
+    if platform.system() != 'Darwin':
         return 'unknown'
     code, interfaces = await command('/sbin/ifconfig')
     interface = None

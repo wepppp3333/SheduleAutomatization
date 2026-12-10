@@ -30,7 +30,7 @@ class ProjectLayoutTests(unittest.TestCase):
             legacy = root / new.name
             legacy.write_text('{"import_enabled": false}')
             self.assertEqual(config_path(new.name, root), legacy)
-            self.assertEqual(legacy.read_text(), '{"import_enabled": false}')
+            self.assertEqual(legacy.read_text(encoding='utf-8'), '{"import_enabled": false}')
 
     def test_scheduler_import_does_not_start_browser_or_write_files(self):
         from barco.scheduler import automation
@@ -57,7 +57,7 @@ class ProjectLayoutTests(unittest.TestCase):
 
     def test_existing_startup_targets_forward_to_real_launchers(self):
         for name in ('Start Barco API.cmd', 'Start Batch Import.cmd'):
-            wrapper = (PROJECT_ROOT / name).read_text()
+            wrapper = (PROJECT_ROOT / name).read_text(encoding='utf-8')
             self.assertIn('scripts\\windows\\' + name, wrapper)
             self.assertTrue((PROJECT_ROOT / 'scripts' / 'windows' / name).is_file())
 
@@ -75,7 +75,7 @@ class ProjectLayoutTests(unittest.TestCase):
             ('ingest/batch.py', 'barco_batch_import.log'),
             ('monitoring/availability.py', 'availability_monitor.log'),
         ):
-            self.assertIn(name, (PROJECT_ROOT / 'barco' / module).read_text())
+            self.assertIn(name, (PROJECT_ROOT / 'barco' / module).read_text(encoding='utf-8'))
 
     def test_powershell_scripts_share_checkout_root_resolution(self):
         directory = PROJECT_ROOT / 'scripts' / 'windows'
@@ -83,4 +83,4 @@ class ProjectLayoutTests(unittest.TestCase):
             if script.name == 'common.ps1':
                 continue
             with self.subTest(script=script.name):
-                self.assertIn('. (Join-Path $PSScriptRoot "common.ps1")', script.read_text())
+                self.assertIn('. (Join-Path $PSScriptRoot "common.ps1")', script.read_text(encoding='utf-8'))

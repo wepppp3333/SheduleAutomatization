@@ -142,12 +142,14 @@ class ProbeTests(unittest.IsolatedAsyncioTestCase):
         status = json.dumps({'BackendState': 'Running', 'Self': {'TailscaleIPs': ['100.120.123.116']}})
         responses = [(0, status), (0, 'utun4: flags=1\n\tinet 100.120.123.116 --> 100.120.123.116\n'),
                      (0, 'interface: en0\n')]
-        with patch.object(monitor, 'command', new=AsyncMock(side_effect=responses)):
+        with patch.object(monitor.platform, 'system', return_value='Darwin'), \
+             patch.object(monitor, 'command', new=AsyncMock(side_effect=responses)):
             self.assertEqual(await monitor.local_network_health(['100.78.107.67']), 'down')
 
     async def test_local_failure_suppresses_remote_probes(self):
         config = dict(CONFIG, enabled=True, interval_seconds=60, extra_computers={})
         with tempfile.TemporaryDirectory() as folder, \
+             patch.object(monitor, 'monitor_logger', return_value=Mock()), \
              patch.object(monitor, 'BASE_DIR', Path(folder)), \
              patch.object(monitor, 'load_config', return_value=config), \
              patch.object(monitor, 'local_network_health', new=AsyncMock(return_value='down')), \
@@ -157,6 +159,13 @@ class ProbeTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(asyncio.CancelledError):
                 await monitor.poll_availability(app, {'site': dict(label='Test', api_url='http://100.78.107.67:8080')}, {123})
             probe.assert_not_awaited()
+
+    async def test_non_mac_local_health_does_not_probe_mac_routes(self):
+        status = json.dumps({'BackendState': 'Running', 'Self': {'TailscaleIPs': ['100.1.2.3']}})
+        with patch.object(monitor.platform, 'system', return_value='Windows'), \
+             patch.object(monitor, 'command', new=AsyncMock(return_value=(0, status))) as command:
+            self.assertEqual(await monitor.local_network_health(['100.78.107.67']), 'unknown')
+        command.assert_awaited_once()
 
     async def test_cancelled_subprocess_is_reaped(self):
         process = Mock(returncode=None)
