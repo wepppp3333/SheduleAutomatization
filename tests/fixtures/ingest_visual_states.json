@@ -1,0 +1,26 @@
+[
+  {
+    "phase": "running",
+    "count_state": "running",
+    "row_state": "running",
+    "completed_marker_visible": false,
+    "running_progress_visible": true,
+    "expected": "running"
+  },
+  {
+    "phase": "completed_without_row_redraw",
+    "count_state": "completed",
+    "row_state": "running",
+    "completed_marker_visible": true,
+    "running_progress_visible": false,
+    "expected": "completed"
+  },
+  {
+    "phase": "completed_after_navigation",
+    "count_state": "completed",
+    "row_state": "completed",
+    "completed_marker_visible": true,
+    "running_progress_visible": false,
+    "expected": "completed"
+  }
+]

@@ -13,7 +13,7 @@ import automation_server as api
 
 from barco_ingest import (COUNTERS, IngestBusy, IngestInspector, IngestUnavailable,
                           disk_values_ready, open_ingest, reconcile_single_busy_job,
-                          require_idle, validate_snapshot)
+                          require_idle, resolve_job_states, validate_snapshot)
 import ingest_report as report
 from mail_agent import Agent, Store, ensure_space
 from test_mail_agent import email, torrent
@@ -30,6 +30,43 @@ def snapshot(state=None):
 
 
 class QueueTests(unittest.TestCase):
+    def test_observed_running_to_completed_without_attribute_redraw(self):
+        frames = json.loads((Path(__file__).parent / 'fixtures' / 'ingest_visual_states.json').read_text())
+        for frame in frames:
+            with self.subTest(phase=frame['phase']):
+                value = snapshot(frame['count_state'])
+                value['counters_verified'] = True
+                value['jobs'][0].update(state=frame['row_state'],
+                    completed_marker_visible=frame['completed_marker_visible'],
+                    running_progress_visible=frame['running_progress_visible'])
+                driver = Mock()
+                driver.execute_script.return_value = value
+                result = IngestInspector(driver).snapshot()
+                self.assertEqual(result['jobs'][0]['state'], frame['expected'])
+                self.assertEqual(result['jobs'][0]['reported_state'], frame['row_state'])
+                if frame['expected'] == 'running':
+                    with self.assertRaises(IngestBusy): require_idle(result)
+                else:
+                    require_idle(result)
+
+    def test_hidden_completion_template_does_not_override_running(self):
+        value = snapshot('running')
+        value['jobs'][0].update(completed_marker_visible=False, running_progress_visible=False)
+        self.assertEqual(resolve_job_states(value)['jobs'][0]['state'], 'running')
+
+    def test_conflicting_visible_markers_fail_closed(self):
+        value = snapshot('running')
+        value['jobs'][0].update(completed_marker_visible=True, running_progress_visible=True)
+        with self.assertRaises(IngestUnavailable):
+            validate_snapshot(reconcile_single_busy_job(resolve_job_states(value)))
+
+    def test_busy_counter_still_blocks_even_when_completion_marker_appears_early(self):
+        value = snapshot('running')
+        value['counters_verified'] = True
+        value['jobs'][0].update(completed_marker_visible=True, running_progress_visible=False)
+        fixed = validate_snapshot(reconcile_single_busy_job(resolve_job_states(value)))
+        with self.assertRaises(IngestBusy): require_idle(fixed)
+
     def test_single_running_counter_can_correct_stale_pending_row(self):
         value = snapshot('running')
         value['counters_verified'] = True

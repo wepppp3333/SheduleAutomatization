@@ -101,9 +101,30 @@ def reconcile_single_busy_job(value):
         return value
     busy = next((state for state in BUSY if counts[state] == 1), None)
     if busy and jobs[0]['state'] != busy:
-        job = dict(jobs[0], state=busy, reported_state=jobs[0]['state'], state_source='single_busy_counter')
+        job = dict(jobs[0], state=busy, reported_state=jobs[0].get('reported_state', jobs[0]['state']),
+                   state_source='single_busy_counter')
         return dict(value, jobs=[job])
     return value
+
+
+def resolve_job_states(value):
+    """Barco updates visible progress/completion without updating row data-state."""
+    if not isinstance(value, dict) or not isinstance(value.get('jobs'), list):
+        return value
+    jobs = []
+    for item in value['jobs']:
+        if not isinstance(item, dict):
+            jobs.append(item)
+            continue
+        job = dict(item)
+        complete = job.get('completed_marker_visible') is True
+        running = job.get('running_progress_visible') is True
+        if complete or running:
+            job['reported_state'] = item['state']
+            job['state'] = 'unknown' if complete and running else 'completed' if complete else 'running'
+            job['state_source'] = 'visible_status'
+        jobs.append(job)
+    return dict(value, jobs=jobs)
 
 
 def require_idle(snapshot):
@@ -148,7 +169,7 @@ const names = ['pending','running','completed','failed','canceled','blocked'];
 const counts = {}, stateNames = {};
 let countersVerified = true;
 for (const name of names) {
-    const labels = Array.from(document.querySelectorAll('p.categoryFilter'));
+    const labels = Array.from(document.querySelectorAll('#ingestStateLegend p.categoryFilter'));
     const label = labels.find(el => el.getAttribute('data-tr') === name.toUpperCase()
         || el.textContent.trim().toLowerCase() === name);
     if (!label) return {inspection_error: 'missing_counter_label', counter: name};
@@ -163,11 +184,23 @@ for (const name of names) {
     } else { counts[name] = Number(count.textContent.trim()); }
     stateNames[state] = name;
 }
+const visible = el => !!el && !!el.getClientRects().length
+    && getComputedStyle(el).visibility !== 'hidden';
 const jobs = Array.from(container.querySelectorAll('.rowItem')).map(row => {
     let item = {};
     try { item = JSON.parse(row.getAttribute('data-json') || '{}'); } catch (_) {}
-    return {job_id: row.getAttribute('data-jobid'),
+    const jobId = row.getAttribute('data-jobid');
+    const completed = Array.from(row.querySelectorAll('.ingestState')).some(el =>
+        el.id === 'ingestComplete' + jobId && visible(el)
+        && !!el.querySelector('img[src="images/ingest/ingest_complete.png"]'));
+    const bar = row.querySelector('.progress.active .bar');
+    const progress = row.querySelector('.progressInfo');
+    const percent = bar ? parseFloat(bar.style.width) : NaN;
+    const running = visible(progress) && visible(bar) && visible(row.querySelector('.cancelProgress'))
+        && Number.isFinite(percent) && percent > 0 && percent <= 100;
+    return {job_id: jobId,
         state: stateNames[row.getAttribute('data-state')] || 'unknown',
+        completed_marker_visible: completed, running_progress_visible: running,
         title: String(item.title || row.querySelector('[title]')?.getAttribute('title') || ''),
         item_id: String(item.itemId || '')};
 });
@@ -192,7 +225,7 @@ return {counts, state_names: stateNames, jobs, loading, counters_verified: count
                 counter = raw.get('counter')
                 suffix = ': ' + counter if counter in COUNTERS else ''
                 raise IngestUnavailable('Диагностика Ingest: ' + raw['inspection_error'] + suffix)
-            snapshot = validate_snapshot(reconcile_single_busy_job(raw))
+            snapshot = validate_snapshot(reconcile_single_busy_job(resolve_job_states(raw)))
             snapshot['observed_at'] = datetime.now(timezone.utc).isoformat()
             return snapshot
         except IngestUnavailable:
