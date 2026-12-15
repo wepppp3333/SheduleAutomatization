@@ -364,3 +364,15 @@ API сохраняет состояние таймера в `automation_artifact
 2. Если локальный адрес проектора отличается от стандартного, задать `BARCO_MONITOR_PROJECTOR_URL` в окружении API и перезапустить его. Не использовать Tailscale-проброс вместо локального адреса.
 3. Перезапустить центрального бота на Mac. Новые зависимости не требуются. Политика уведомлений применяется из `availability_config.json` при запуске бота.
 4. Проверить `/availability` после нескольких циклов. Не выключать проектор или сеть во время сеанса ради теста: отказ/восстановление проверены в изолированных тестах.
+
+### Player state 5 on Shikhazany
+
+The 2026-12-15 control log reported `playerState=5` after successful
+`changeMode(0)`. Its firmware-specific name has not been verified: do not label
+it as playing, paused or stopped based only on this observation. The adapter
+accepts this observed value, but only states `0` and `4` confirm a stopped player.
+A shutdown sends Stop once and waits for that confirmation before proceeding.
+State `5` never authorizes guarded timer resume; other unknown values still fail
+closed. Tests use synthetic states only; no hardware commands were used to
+reproduce the transition. A failed operation may have already disabled Scheduler;
+check actual equipment and queue state before requesting another operation.

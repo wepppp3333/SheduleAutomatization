@@ -25,6 +25,10 @@ PLAYER_MODE_NORMAL = 0
 PLAYER_MODE_SCHEDULER = 1
 PLAYER_STATE_CLEARED = 0
 PLAYER_STATE_STOPPED = 4
+# Observed on Shikhazany after changeMode. Its firmware-specific name is
+# unverified; never treat it as stopped or safe for timer resume.
+PLAYER_STATE_OBSERVED_5 = 5
+KNOWN_PLAYER_STATES = frozenset(range(5)) | {PLAYER_STATE_OBSERVED_5}
 
 
 class Tee:
@@ -116,7 +120,7 @@ return {
         or type(status.get("playerMode")) is not int
         or status["playerMode"] not in (PLAYER_MODE_NORMAL, PLAYER_MODE_SCHEDULER)
         or type(status.get("playerState")) is not int
-        or status["playerState"] not in range(5)
+        or status["playerState"] not in KNOWN_PLAYER_STATES
         or type(status.get("lampOn")) is not bool
         or type(status.get("dowserClosed")) is not bool
     ):

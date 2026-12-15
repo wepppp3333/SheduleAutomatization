@@ -17,12 +17,71 @@ SAFE = dict(playerMode=0, playerState=4, lampOn=False, dowserClosed=True)
 
 class PlayerTests(unittest.TestCase):
     def test_unknown_status_fails_closed(self):
-        for status in (None, {}, dict(SAFE, lampOn=None), dict(SAFE, playerMode=99)):
+        for status in (None, {}, dict(SAFE, lampOn=None), dict(SAFE, playerMode=99),
+                       dict(SAFE, playerState=6), dict(SAFE, playerState=-1),
+                       dict(SAFE, playerState=True)):
             with self.subTest(status=status), patch.object(player, 'wait_for_model'):
                 driver = Mock()
                 driver.execute_script.return_value = status
                 with self.assertRaises(RuntimeError):
                     player.main_status(driver)
+
+    def test_observed_state_5_is_valid_but_not_stopped(self):
+        state = dict(SAFE, playerState=5)
+        driver = Mock()
+        driver.execute_script.return_value = state
+        with patch.object(player, 'wait_for_model'):
+            self.assertEqual(player.main_status(driver), state)
+            with patch.object(player, 'send_sms_command') as send, \
+                 patch.object(player, 'wait_for_status', return_value=SAFE) as wait:
+                player.stop_player(driver, state)
+                send.assert_called_once_with(driver, 'stop')
+                predicate = wait.call_args.args[1]
+                self.assertFalse(predicate(state))
+                self.assertTrue(predicate(SAFE))
+
+    def test_state_5_after_mode_change_completes_shutdown_in_order(self):
+        state = dict(playerMode=1, playerState=1, lampOn=True, dowserClosed=False)
+        commands = []
+        driver = Mock()
+        driver.execute_script.side_effect = lambda *args: dict(state)
+
+        def send(current, method, *args):
+            commands.append((method, args))
+            if method == 'changeMode':
+                state['playerMode'] = args[0]
+                if args[0] == 0:
+                    state['playerState'] = 5
+            else:
+                field = {'stop': 'playerState', 'setDowser': 'dowserClosed',
+                         'setLamp': 'lampOn'}[method]
+                state[field] = 4 if method == 'stop' else args[0]
+
+        with patch.object(player, 'wait_for_model'), \
+             patch.object(player, 'prepare_control', side_effect=lambda d: dict(state)), \
+             patch.object(player, 'send_sms_command', side_effect=send):
+            player.shutdown_and_schedule(driver)
+        self.assertEqual(commands, [('changeMode', (0,)), ('stop', ()),
+                                   ('setDowser', (True,)), ('setLamp', (False,)),
+                                   ('changeMode', (1,))])
+
+    def test_state_5_does_not_allow_guarded_timer_resume(self):
+        with patch.object(player, 'prepare_control', return_value=dict(SAFE, playerState=5)), \
+             patch.object(player, 'enable_scheduler') as enable:
+            with self.assertRaises(RuntimeError):
+                player.resume_scheduler('driver')
+            enable.assert_not_called()
+
+    def test_unconfirmed_stop_never_closes_equipment_or_resumes_queue(self):
+        from selenium.common.exceptions import TimeoutException
+        state = dict(SAFE, playerState=5, lampOn=True, dowserClosed=False)
+        with patch.object(player, 'prepare_control', return_value=state), \
+             patch.object(player, 'main_status', return_value=state), \
+             patch.object(player, 'send_sms_command') as send, \
+             patch.object(player, 'wait_for_status', side_effect=TimeoutException):
+            with self.assertRaises(TimeoutException):
+                player.shutdown_and_schedule('driver')
+            send.assert_called_once_with('driver', 'stop')
 
     def test_already_in_target_state_sends_nothing(self):
         for function, status in (
