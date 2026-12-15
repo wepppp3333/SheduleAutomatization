@@ -252,6 +252,21 @@ def get_status(x_api_key: str = Header(default="")):
         return result
 
 
+@app.get('/capabilities')
+def capabilities(x_api_key: str = Header(default='')):
+    require_api_token(x_api_key)
+    return {'manual_confirmation_protocol': 1,
+            'actions': ['enable-schedule', 'shutdown-and-schedule',
+                        'stop-and-disable-schedule', 'stop-and-resume-later']}
+
+
+@app.post('/player/enable-schedule', status_code=202)
+def enable_schedule(x_api_key: str = Header(default='')):
+    require_api_token(x_api_key)
+    return start_job('enable-schedule', [
+        sys.executable, str(PLAYER_CONTROL_SCRIPT), 'enable-schedule'])
+
+
 @app.post("/player/cancel-resume")
 def cancel_resume(x_api_key: str = Header(default="")):
     require_api_token(x_api_key)

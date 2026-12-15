@@ -75,6 +75,7 @@ py -m compileall -q barco tests
 - [Отчёт торрентов и Ingest](docs/INGEST_REPORT.md)
 - [Импорт пакетов](docs/IMPORT.md)
 - [Карта кода для разработки](AGENTS.md)
+- [MAX: наблюдение за сообщениями, без управления проектором](docs/MAX_OBSERVER.md)
 
 Рабочие конфиги, `.env`, ключи и письма нельзя коммитить.
 История в `automation_artifacts/` — не мусор: она защищает от повторных действий.

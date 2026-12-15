@@ -348,6 +348,14 @@ def stop_and_disable_schedule(driver):
     print(f"Операция завершена успешно. Итоговое состояние: {status}")
 
 
+def enable_schedule_only(driver):
+    status = prepare_control(driver)
+    status = enable_scheduler(driver, status)
+    if status['playerMode'] != PLAYER_MODE_SCHEDULER:
+        raise RuntimeError('Scheduler enable was not confirmed')
+    print('Scheduler включён; команды Stop, лампы и заслонки не отправлялись.')
+
+
 def parse_args():
     parser = argparse.ArgumentParser(description="Barco player and projector control")
     parser.add_argument(
@@ -355,6 +363,7 @@ def parse_args():
         choices=[
             "lamp-and-dowser-off",
             "resume-scheduler",
+            "enable-schedule",
             "shutdown-and-schedule",
             "disable-schedule-and-projector",
             "stop-and-disable-schedule",
@@ -376,6 +385,8 @@ def main():
             lamp_and_dowser_off(driver)
         elif args.action == "resume-scheduler":
             resume_scheduler(driver)
+        elif args.action == "enable-schedule":
+            enable_schedule_only(driver)
         elif args.action == "shutdown-and-schedule":
             shutdown_and_schedule(driver)
         elif args.action == "disable-schedule-and-projector":

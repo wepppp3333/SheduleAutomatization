@@ -11,7 +11,12 @@ cinema APIs over Tailscale. Never run real hardware/import operations as tests.
 - `barco/player/control.py` -> state-aware lamp, dowser, playback and Scheduler actions.
 - `barco/api/server.py` -> authenticated FastAPI, subprocess jobs and resume timer.
 - `barco/bot/telegram.py` -> allowlisted Telegram commands, events and monitoring.
+- `barco/bot/max_actions.py` -> human-confirmed MAX proposals, one-shot POST and Job ID
+  results. No automatic execution; updated API capabilities required before sending.
 - `barco/monitoring/availability.py` -> computer/API/projector monitoring and outbox.
+- `barco/observer/` -> MAX personal-session, chat-only allowlist, strict text rules;
+  per-chat `lukoyanov`/`novospasskoye`/`shikhazany` profiles in `chat_profiles`, observation and
+  local Telegram outbox/proposal journal, no direct cinema control calls.
 - `barco/mail/agent.py`, `content.py` -> IMAP, qBittorrent, cleanup, KDM and SQLite outbox.
 - `barco/ingest/browser.py` -> read/scan/import UI adapter; strict queue validation.
 - `barco/ingest/report.py` -> torrent/local DCP/Storage/Content/space report.
@@ -20,6 +25,9 @@ cinema APIs over Tailscale. Never run real hardware/import operations as tests.
 - `scripts/windows/common.ps1` -> checkout-relative paths, shared config lookup.
 - `scripts/macos/` -> Telegram bot launcher; loads root `.env` and `.venv`.
 - `config/examples/` -> non-secret mail/Ingest configuration templates.
+- `config/examples/max_observer_config.example.json` -> optional Mac observer template;
+  copy to ignored `config/max_observer_config.json`; SDK in `requirements-max-observer.txt`,
+  installed in isolated ignored `.venv-max/`, not the bot environment.
 - `config/` -> preferred location for new ignored workstation configs.
 - `cinemas.json`, `availability_config.json` -> retained root bot/monitor configuration.
 - `data/schedules/` -> Excel input; legacy root workbooks take precedence.
@@ -68,6 +76,20 @@ root `.command` launcher. Import worker launchers are LIVE; consult `docs/IMPORT
 - Mac VPSUS may conflict with Tailscale routes; use the connectivity skill for diagnosis.
 - Bundled ChromeDriver major must match Chrome; `CHROMEDRIVER_PATH` overrides it.
 - Root compatibility wrappers contain no business logic. Edit only implementations.
+- MAX observation: no real account access during tests; reuse Hub session only under
+  its `poc.lock`, never copy/delete it. First snapshot is baseline; no employee filter.
+  SDK is unofficial, optional, restore-only by default. Explicit `--authorize` creates
+  a separate QR session; config switches only after success, with backup. Adapter v3
+  filters login chat metadata before validation. Never add automatic hardware actions.
+- MAX execution is manual only: explicit `confirmations_enabled`, `chat_cinemas`,
+  matching profile, fresh source and allowlisted private recipient. Claim before POST;
+  uncertain submission never retries. Add tables, never reset existing SQLite state.
+- `confirmation_dry_run` defaults to true: test confirmations never contact cinema API.
+  Test/live mode is bound to the proposal; changing config cannot activate an old test button.
+- `confirmation_live_cinemas` can override dry-run for explicitly approved cinemas only;
+  keep the global dry-run true during phased rollout. Never enable other cinemas implicitly.
+- API `enable-schedule` is queue-only, unlike guarded timer `resume-scheduler`.
+  Mock all hardware and HTTP control calls in tests; do not press live confirmation buttons.
 
 # Docs Links
 
@@ -77,5 +99,6 @@ root `.command` launcher. Import worker launchers are LIVE; consult `docs/IMPORT
 - [Mail agent](docs/MAIL_AGENT.md)
 - [Ingest report](docs/INGEST_REPORT.md)
 - [Import and two-hour worker](docs/IMPORT.md)
+- [MAX observer setup and limitations](docs/MAX_OBSERVER.md)
 
 Update this map whenever project structure or commands change.

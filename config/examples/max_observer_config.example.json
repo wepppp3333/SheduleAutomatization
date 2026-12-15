@@ -1,0 +1,12 @@
+{
+  "mode": "observe",
+  "session_dir": "/absolute/path/to/message_hub/.local/max",
+  "interval_seconds": 30,
+  "max_age_seconds": 300,
+  "chats": {},
+  "chat_profiles": {},
+  "confirmations_enabled": false,
+  "confirmation_dry_run": true,
+  "confirmation_live_cinemas": [],
+  "chat_cinemas": {}
+}

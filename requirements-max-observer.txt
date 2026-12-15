@@ -1,0 +1,2 @@
+# Optional macOS MAX adapter, kept separate from Windows cinema dependencies.
+maxapi-python==2.5.0

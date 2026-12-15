@@ -9,6 +9,8 @@ from pathlib import Path
 
 import httpx
 from barco.monitoring.availability import COMPONENTS, STATES, load_config, poll_availability
+from barco.observer.notifications import poll_observer
+from barco.bot.max_actions import handle_confirmation, poll_results
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.ext import (
     Application,
@@ -157,6 +159,9 @@ async def button(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await deny(update)
         return
     query = update.callback_query
+    if query.data.startswith('mx:'):
+        await handle_confirmation(update, get_cinema_credentials, ALLOWED_USER_IDS)
+        return
     await query.answer()
     action = query.data
     if action == "availability":
@@ -381,13 +386,17 @@ async def availability(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 async def start_mail_polling(application):
+    application.bot_data['max_result_task'] = asyncio.create_task(poll_results(get_cinema_credentials))
+    application.bot_data["max_observer_task"] = asyncio.create_task(
+        poll_observer(application, ALLOWED_USER_IDS))
     application.bot_data["mail_event_task"] = asyncio.create_task(poll_mail_events(application))
     application.bot_data["availability_task"] = asyncio.create_task(
         poll_availability(application, CINEMAS, ALLOWED_USER_IDS))
 
 
 async def stop_mail_polling(application):
-    tasks = [application.bot_data.get(key) for key in ("mail_event_task", "availability_task")]
+    tasks = [application.bot_data.get(key) for key in (
+        "mail_event_task", "availability_task", "max_observer_task", "max_result_task")]
     for task in tasks:
         if task:
             task.cancel()

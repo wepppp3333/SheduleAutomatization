@@ -19,8 +19,15 @@
 | Лукоянов | DESKTOP-LURMO7V | 100.118.9.80 | `C:\Users\Lukoyanov\Desktop\test\SheduleAutomatization` |
 | Кинель | DESKTOP-KILFC2J | 100.78.107.67 | `C:\Users\Ust-Kinel\Desktop\barco_automatization\SheduleAutomatization` |
 | Новоспасское | DESKTOP-KCJPV2S | 100.107.6.2 | `C:\Users\october\Desktop\test\SheduleAutomatization` |
+| Шихазаны / Канаш | CINEMA-SHI | 100.68.45.107 | `C:\Users\Cinema\Desktop\test\SheduleAutomatization` |
 
 Проект на Mac: `/Users/fadin/Desktop/SheduleAutomatization`.
+
+Шихазаны добавлены в `cinemas.json`; токен на Mac задаётся только локально через
+`SHIKHAZANY_API_TOKEN` в `.env`. На Windows тот же токен хранится как `BARCO_API_TOKEN`.
+Секреты не пересылать в чат и не добавлять в Git. Для этой площадки подтверждён
+локальный адрес проектора `https://192.168.100.2:43744`; доступность веб-интерфейса
+при выключенном проекторе не подтверждается успешным ответом `/health` API.
 
 ## 2. Обычный запуск после включения компьютеров
 

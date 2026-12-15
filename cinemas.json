@@ -14,5 +14,10 @@
     "label": "Новоспасское",
     "api_url": "http://100.107.6.2:8080",
     "api_token_env": "NOVOSPASSKOYE_API_TOKEN"
+  },
+  "shikhazany": {
+    "label": "Шихазаны / Канаш",
+    "api_url": "http://100.68.45.107:8080",
+    "api_token_env": "SHIKHAZANY_API_TOKEN"
   }
 }
