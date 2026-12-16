@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 
 import httpx
-from barco.monitoring.availability import COMPONENTS, STATES, load_config, poll_availability
+from barco.monitoring.availability import COMPONENTS, STATES, load_config, poll_availability, state_badge
 from barco.observer.notifications import poll_observer
 from barco.bot.max_actions import handle_confirmation, poll_results
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
@@ -364,12 +364,19 @@ def availability_text():
         labels = {key: value["label"] for key, value in CINEMAS.items()}
         labels.update({key: value["label"] for key, value in load_config().get("extra_computers", {}).items()})
         labels["local"] = "Mac мониторинга"
+        config = load_config()
         lines = [f"Последняя проверка: {data['last_check']}",
+                 f"Интервал проверок: {config['interval_seconds'] // 60} мин.",
                  "Сохранённые результаты, не проверка в реальном времени:"]
+        groups = {}
         for key, item in data["states"].items():
             site, component = key.split(":", 1)
             value = item["stable"] or item["candidate"]
-            lines.append(f"{labels.get(site, site)} — {COMPONENTS[component]}: {STATES.get(value, 'ожидание проверки')}")
+            groups.setdefault(site, []).append((component, value))
+        for site, components in groups.items():
+            lines.extend(['', labels.get(site, site)])
+            for component, value in components:
+                lines.append(f"{state_badge(value)} {COMPONENTS[component]}: {STATES.get(value, 'ожидание проверки')}")
         local = data["states"].get("local:network", {})
         if local.get("candidate") != "up":
             lines.append("Проблема на Mac: результаты кинотеатров могут быть устаревшими.")

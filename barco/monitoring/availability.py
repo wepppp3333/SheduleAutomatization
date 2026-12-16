@@ -28,6 +28,10 @@ COMPONENTS = {'network': 'Сеть Mac / Tailscale', 'computer': 'Компьют
               'api': 'API', 'projector': 'Проектор (TCP)'}
 
 
+def state_badge(value):
+    return '🟢' if value == 'up' else '🔴' if value in ('down', 'auth_error') else '🟡'
+
+
 def load_config():
     config = json.loads(config_path('availability_config.json', BASE_DIR).read_text(encoding='utf-8'))
     for key, minimum in [('interval_seconds', 30), ('failure_checks', 1), ('recovery_checks', 1)]:
@@ -172,7 +176,7 @@ class MonitorStore:
                 if previous is None and observed == 'up':
                     continue  # Healthy first run sets a baseline without spam.
                 prefix = 'Восстановление' if observed == 'up' else 'Проблема'
-                text = f"{prefix}: {labels[site]} — {COMPONENTS[component]}: {STATES[observed]}."
+                text = f"{state_badge(observed)} {prefix}: {labels[site]} — {COMPONENTS[component]}: {STATES[observed]}."
                 if observed == 'up' and previous not in (None, 'up'):
                     text += ' Связь восстановлена / проверка снова доступна.'
                 elif component == 'network':

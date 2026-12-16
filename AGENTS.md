@@ -10,6 +10,11 @@ cinema APIs over Tailscale. Never run real hardware/import operations as tests.
 - `barco/scheduler/automation.py` -> Excel parsing and Selenium scheduler entry point.
 - `barco/player/control.py` -> state-aware lamp, dowser, playback and Scheduler actions.
 - `barco/api/server.py` -> authenticated FastAPI, subprocess jobs and resume timer.
+- `barco/admin/server.py`, `data.py`, `static/` -> Mac loopback admin dashboard,
+  read-only connectivity/history and preview-confirmed edits to existing MAX bindings.
+- `barco/admin/frontend/` -> React/TypeScript UI with Radix primitives, Lucide and
+  local Manrope fonts; `npm ci && npm test && npm run build` compiles to `../static/`.
+  Static assets are generated; edit frontend sources, not built JS/CSS.
 - `barco/bot/telegram.py` -> allowlisted Telegram commands, events and monitoring.
 - `barco/bot/max_actions.py` -> human-confirmed MAX proposals, one-shot POST and Job ID
   results. No automatic execution; updated API capabilities required before sending.
@@ -39,6 +44,8 @@ cinema APIs over Tailscale. Never run real hardware/import operations as tests.
 - Root `Start Barco API.cmd`, `Start Batch Import.cmd`, `Запустить Barco Bot.command`
   -> compatibility launchers for existing shortcuts. Keep their paths stable.
 - `docs/archive/` -> historical notes, not current operating instructions.
+- Root `Открыть админку.command` -> opens local admin using a private fragment key;
+  implementation in `scripts/macos/`, launchd service `local.barco.admin` on 127.0.0.1:8877.
 
 # Commands
 
@@ -100,6 +107,7 @@ root `.command` launcher. Import worker launchers are LIVE; consult `docs/IMPORT
 - [Ingest report](docs/INGEST_REPORT.md)
 - [Import and two-hour worker](docs/IMPORT.md)
 - [MAX observer setup and limitations](docs/MAX_OBSERVER.md)
+- [Mac admin panel](docs/ADMIN.md)
 
 Update this map whenever project structure or commands change.
 
@@ -115,3 +123,11 @@ Update this map whenever project structure or commands change.
   retry with bounded backoff; known auth/access-denied errors fail closed.
 - Private service logs: `automation_artifacts/services/`. launchd restarts on exit,
   after sign-in only. Do not test by triggering hardware or pressing confirmations.
+- Admin: `.venv/bin/python -m barco.admin.server --install-service`, then root
+  `Открыть админку.command`. Bind loopback only; do not expose the port publicly.
+  Its key, audit and probes stay in ignored `automation_artifacts/admin/`.
+  Admin has no projector-control endpoints; do not add generic HTTP/command proxies.
+- MAX settings require a signed preview, current revision, explicit confirmation
+  and backup before atomic save; never expose tokens or session_dir to the browser.
+  Observer reloads settings each cycle, but session or chat-allowlist changes require
+  explicit restart. Preserve existing journals and manual confirmation safeguards.

@@ -61,6 +61,31 @@ class MonitorStoreTests(unittest.IsolatedAsyncioTestCase):
         self.observe('up')
         self.assertEqual(self.store.data['outbox'], [])
 
+    def test_alerts_include_status_colors(self):
+        for _ in range(3): self.observe('down')
+        self.assertIn('🔴', self.store.data['outbox'][-1]['text'])
+        for _ in range(2): self.observe('up')
+        self.assertIn('🟢', self.store.data['outbox'][-1]['text'])
+
+    def test_availability_groups_cinemas_and_displays_interval(self):
+        root = Path(self.temp.name)
+        folder = root / 'automation_artifacts'
+        folder.mkdir()
+        data = {'last_check': '2026-12-16T12:00:00Z', 'states': {
+            'site:computer': {'stable': 'up', 'candidate': 'up'},
+            'site:api': {'stable': 'down', 'candidate': 'down'},
+            'site:projector': {'stable': 'unknown', 'candidate': 'unknown'},
+            'local:network': {'stable': 'up', 'candidate': 'up'}}}
+        (folder / 'availability_state.json').write_text(json.dumps(data), encoding='utf-8')
+        with patch.object(bot, 'BASE_DIR', root), \
+             patch.object(bot, 'CINEMAS', {'site': {'label': 'Test cinema'}}), \
+             patch.object(bot, 'load_config', return_value={'interval_seconds': 1800}):
+            text = bot.availability_text()
+        self.assertEqual(text.count('Test cinema'), 1)
+        self.assertIn('30 мин.', text)
+        for badge in ('🟢', '🔴', '🟡'):
+            self.assertIn(badge, text)
+
     def test_failure_threshold_no_spam_and_recovery(self):
         self.observe('up'); self.observe('up')
         self.assertEqual(self.observe('down'), [])

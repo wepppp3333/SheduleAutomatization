@@ -148,7 +148,14 @@ def session_lock(directory):
             fcntl.flock(handle, fcntl.LOCK_UN)
 
 
-async def observe(config, once=False, list_chats=False, authorize=False):
+def refreshed_config(config, path):
+    fresh = load_config(path)
+    if fresh['session_dir'] != config['session_dir'] or set(fresh['chats']) != set(config['chats']):
+        raise ValueError('Session/chat allowlist changed; restart observer explicitly')
+    return fresh
+
+
+async def observe(config, once=False, list_chats=False, authorize=False, config_file=None):
     WebClient, ExtraConfig = check_library()
     directory = config['session_dir']
     if authorize and (directory / 'web.db').exists():
@@ -181,6 +188,8 @@ async def observe(config, once=False, list_chats=False, authorize=False):
             if selected is None or selected.id != int(chat):
                 raise ValueError('Selected chat not confirmed')
         while True:
+            if config_file is not None:
+                config = refreshed_config(config, config_file)
             for chat, label in config['chats'].items():
                 print('MAX stage: fetch selected chat history', flush=True)
                 raw = await client.fetch_history(chat_id=int(chat), backward=100, interactive=False)
@@ -291,7 +300,7 @@ def main():
         with session_lock(config['session_dir']):
             runner = observe if args.once or args.list_chats or args.authorize else observe_resilient
             asyncio.run(runner(config, once=args.once, list_chats=args.list_chats or args.authorize,
-                               authorize=args.authorize))
+                               authorize=args.authorize, config_file=None if args.authorize or args.list_chats else args.config))
         if args.authorize:
             save_session_config(args.config, config['session_dir'])
             print('Новая сессия сохранена и выбрана в конфиге; резервная копия конфига создана. '
