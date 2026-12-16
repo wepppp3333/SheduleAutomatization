@@ -84,3 +84,14 @@ class ProjectLayoutTests(unittest.TestCase):
                 continue
             with self.subTest(script=script.name):
                 self.assertIn('. (Join-Path $PSScriptRoot "common.ps1")', script.read_text(encoding='utf-8'))
+
+    def test_guardian_launcher_logs_early_failures_and_refreshes_path(self):
+        script = (PROJECT_ROOT / 'scripts/windows/start_guardian.ps1').read_text(encoding='utf-8')
+        self.assertIn('Start-Transcript', script)
+        self.assertIn('launcher.log', script)
+        self.assertIn('GetEnvironmentVariable("Path", "User")', script)
+        self.assertIn('GetEnvironmentVariable("Path", "Machine")', script)
+        self.assertIn('print(sys.executable)', script)
+        self.assertIn('& $python -u -m barco.guardian.agent', script)
+        self.assertIn('Guardian launcher FAILED:', script)
+        self.assertIn('exit $exitCode', script)

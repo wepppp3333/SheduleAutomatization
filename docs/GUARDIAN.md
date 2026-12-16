@@ -62,6 +62,9 @@ Get-NetTCPConnection -LocalPort 8080,8082 -State Listen | Select-Object LocalAdd
 
 API обычно появляется в течение 45 секунд. Журналы:
 `automation_artifacts/guardian/agent.log`, `api.log`, `guardian.sqlite3`.
+Ошибки PowerShell до запуска Python записываются в `launcher.log` в той же
+папке; при старте обновляются PATH и пользовательские переменные BARCO.
+Журнал launcher дописывается без ротации: контролировать размер.
 Лог самого API пока без ротации: контролировать размер.
 
 При ручном запуске `start_guardian.ps1` показывает сообщения в консоли и пишет
