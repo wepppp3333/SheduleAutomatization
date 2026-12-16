@@ -54,6 +54,15 @@ class GuardianTests(unittest.TestCase):
         self.assertEqual(kwargs['env']['BARCO_GUARDIAN_TOKEN'], GUARD_TOKEN)
         self.assertFalse(any('player' in part for part in args[0]))
 
+    def test_api_readiness_output_requires_successful_probe(self):
+        self.manager.probe.return_value.update(api_reachable=True, api_status='idle')
+        with self.assertLogs('barco-guardian', level='INFO') as logs:
+            self.manager.tick()
+        self.assertIn('API confirmed reachable on port 8080: status=idle', '\n'.join(logs.output))
+        self.spawn.assert_not_called()
+        with self.assertNoLogs('barco-guardian', level='INFO'):
+            self.manager.tick()
+
     def test_alive_but_unconfirmed_never_killed(self):
         self.manager.process = self.proc
         self.manager.started = time.monotonic()-100

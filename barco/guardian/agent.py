@@ -66,6 +66,7 @@ class Guardian:
         self.process = None
         self.started = 0.0
         self.failures = 0
+        self.reported_probe = None
         self.snapshot = {'api_reachable': False, 'api_status': 'unknown', 'needs_review': False,
                          'blocked_reason': 'awaiting_first_check', 'checked_at': None}
         self.lock = threading.RLock()
@@ -160,6 +161,13 @@ class Guardian:
     def tick(self):
         with self.lock:
             self.snapshot = dict(self.probe(), checked_at=datetime.now(timezone.utc).isoformat())
+            observed = (self.snapshot['api_reachable'], self.snapshot['api_status'])
+            if observed != self.reported_probe:
+                if observed[0]:
+                    logger.info('API confirmed reachable on port 8080: status=%s', observed[1])
+                else:
+                    logger.warning('API not confirmed reachable on port 8080; checking before any start')
+                self.reported_probe = observed
             if self.snapshot['api_reachable']:
                 self.failures = 0
                 return
@@ -287,9 +295,9 @@ def main():
     import uvicorn
     with instance_lock(PROJECT_ROOT / 'automation_artifacts/guardian/instance.lock'):
         manager = Guardian(PROJECT_ROOT, cfg, api_token, token)
-        import logging
         from logging.handlers import RotatingFileHandler
-        logging.basicConfig(level=logging.INFO, handlers=[RotatingFileHandler(
+        logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(message)s', handlers=[
+            logging.StreamHandler(), RotatingFileHandler(
             manager.directory / 'agent.log', maxBytes=2_000_000, backupCount=3, encoding='utf-8')])
         uvicorn.run(create_app(manager), host=cfg['bind_host'], port=8082, access_log=False,
                     proxy_headers=False, log_config=None)
