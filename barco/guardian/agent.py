@@ -150,7 +150,8 @@ class Guardian:
                    BARCO_MANAGED_API='1')
         # Interactive logged-in Windows user, not SYSTEM/session 0. No shell or user command text.
         with (self.directory / 'api.log').open('ab') as log:
-            self.process = subprocess.Popen([sys.executable, '-m', 'uvicorn', 'barco.api.server:app',
+            flags = ['-B'] if os.getenv('BARCO_PACKAGED') == '1' else []
+            self.process = subprocess.Popen([sys.executable, *flags, '-m', 'uvicorn', 'barco.api.server:app',
                 '--host', '0.0.0.0', '--port', '8080', '--no-access-log'], cwd=self.root, env=env,
                 stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
         self.started = time.monotonic()

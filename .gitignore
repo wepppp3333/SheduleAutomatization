@@ -16,6 +16,8 @@ projector_proxy_config.json
 docs/fileemail/
 *.backup-*
 *.tmp
+/build/
+/dist/
 # Workstation schedules are private; the existing tracked sample is retained.
 /Рассписание*.xlsx
 /Расписание*.xlsx

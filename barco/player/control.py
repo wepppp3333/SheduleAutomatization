@@ -1,4 +1,4 @@
-from barco.paths import PROJECT_ROOT, config_path
+from barco.paths import CODE_ROOT, PROJECT_ROOT, config_path
 import argparse
 import atexit
 import json
@@ -78,7 +78,7 @@ def build_driver(headless=False):
     candidates = []
     if os.getenv("CHROMEDRIVER_PATH"):
         candidates.append(Path(os.environ["CHROMEDRIVER_PATH"]))
-    candidates.append(BASE_DIR / "drivers" / "chromedriver-win64" / "chromedriver.exe")
+    candidates.append(CODE_ROOT / "drivers" / "chromedriver-win64" / "chromedriver.exe")
 
     for candidate in candidates:
         if not candidate.exists():

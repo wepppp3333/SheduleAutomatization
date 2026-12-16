@@ -1,3 +1,5 @@
 *.cmd text eol=crlf
 # Vite output includes preserved third-party license comments; edit the sources.
 barco/admin/static/assets/* linguist-generated=true -whitespace
+# Closed pilot only; production installers should be published as release assets.
+installers/windows/*.exe binary

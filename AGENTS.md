@@ -6,6 +6,13 @@ cinema APIs over Tailscale. Never run real hardware/import operations as tests.
 
 # Directory Map
 
+- `packaging/windows/` -> offline NSIS EXE builder, hash-pinned Windows CPython
+  and wheels, explicit setup/update UI, packaged guardian bootstrap. Never run
+  installer Windows effects in tests. See `docs/WINDOWS_INSTALLER.md`.
+- `installers/windows/` -> explicitly published pilot EXE and SHA-256 for `git pull`;
+  never run the installer as an automated test. Build caches remain ignored.
+- `barco/installer/package.py` -> offline manifest verification, versioned staging
+  and atomic code-pointer activation; never migrate or reset runtime state.
 - `barco/guardian/` -> independent Windows API supervisor and fixed, one-shot,
   human-confirmed Mac recovery requests; no hardware commands. Pilot setup:
   `scripts/windows/install_guardian.ps1`; see `docs/GUARDIAN.md`.
@@ -14,7 +21,8 @@ cinema APIs over Tailscale. Never run real hardware/import operations as tests.
 - `scripts/windows/configure_projector_proxy.ps1` -> explicit admin-confirmed,
   Tailscale-only TCP 43744 forwarding to the supplied private projector IP;
   called by guardian installation or separately without restarting API.
-- `barco/paths.py` -> stable checkout root and legacy-compatible config discovery.
+- `barco/paths.py` -> `CODE_ROOT` for executable code/drivers; `PROJECT_ROOT` for
+  stable data (optional absolute `BARCO_DATA_ROOT`), legacy-compatible configs.
 - `barco/scheduler/automation.py` -> Excel parsing and Selenium scheduler entry point.
 - `barco/player/control.py` -> state-aware lamp, dowser, playback and Scheduler actions.
 - `barco/api/server.py` -> authenticated FastAPI, subprocess jobs and resume timer.
@@ -108,6 +116,7 @@ root `.command` launcher. Import worker launchers are LIVE; consult `docs/IMPORT
 
 # Docs Links
 
+- [Windows EXE pilot and update safeguards](docs/WINDOWS_INSTALLER.md)
 - [Projector web forwarding and admin links](docs/PROJECTOR_WEB.md)
 - [API guardian pilot and safeguards](docs/GUARDIAN.md)
 - [Project layout and safe migration](docs/PROJECT_LAYOUT.md)

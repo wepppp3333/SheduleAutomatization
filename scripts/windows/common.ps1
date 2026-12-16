@@ -1,4 +1,5 @@
 $ProjectRoot = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
+if ($env:BARCO_DATA_ROOT) { $ProjectRoot = $env:BARCO_DATA_ROOT }
 Set-Location -LiteralPath $ProjectRoot
 
 function Get-BarcoConfigPath([string]$Name) {

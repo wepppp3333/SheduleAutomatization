@@ -203,6 +203,12 @@ class RecoveryTests(unittest.TestCase):
         api.timer_state['status']='waiting'
         with self.assertRaises(HTTPException): api.prepare_restart(GUARD_TOKEN)
 
+    def test_update_fence_blocks_new_jobs_without_spawning(self):
+        with patch.object(api.subprocess,'Popen') as spawn:
+            self.assertEqual(api.prepare_update(GUARD_TOKEN)['expires_in'],600)
+            with self.assertRaises(HTTPException):api.start_job('fixture',[])
+            spawn.assert_not_called()
+
     def test_unknown_worker_exit_preserves_active_marker(self):
         self.journal.begin('fixture-job', 'fixture')
         api.state.update(status='running', job_id='fixture-job', action='fixture')

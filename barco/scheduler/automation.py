@@ -1,4 +1,4 @@
-from barco.paths import PROJECT_ROOT, config_path
+from barco.paths import CODE_ROOT, PROJECT_ROOT, config_path
 from selenium import webdriver
 from selenium.webdriver.chrome.service import Service
 from selenium.webdriver.chrome.options import Options
@@ -917,7 +917,7 @@ def main():
 
     driver = None
     env_driver_path = os.getenv("CHROMEDRIVER_PATH")
-    project_driver_path = BASE_DIR / "drivers" / "chromedriver-win64" / "chromedriver.exe"
+    project_driver_path = CODE_ROOT / "drivers" / "chromedriver-win64" / "chromedriver.exe"
     driver_paths = [project_driver_path]
 
     if env_driver_path:
@@ -949,7 +949,8 @@ def main():
             "или задайте корректный путь в переменной CHROMEDRIVER_PATH."
         )
 
-    driver.get("https://192.168.100.2:43744")
+    base_url = os.getenv('BARCO_URL', 'https://192.168.100.2:43744').rstrip('/')
+    driver.get(base_url)
 
     wait = WebDriverWait(driver, 10)
 
@@ -969,15 +970,15 @@ def main():
 
 
     username_input = wait.until(EC.presence_of_element_located((By.ID, "loginUsername")))
-    username_input.send_keys("admin")
+    username_input.send_keys(os.getenv('BARCO_USERNAME', 'admin'))
     password_input = wait.until(EC.presence_of_element_located((By.ID, "loginPass")))
-    password_input.send_keys("Admin1234")
+    password_input.send_keys(os.getenv('BARCO_PASSWORD', 'Admin1234'))
 
     login_button = wait.until(EC.element_to_be_clickable((By.ID, "loginSubmit")))
     login_button.click()
 
     time.sleep(10)
-    driver.get("https://192.168.100.2:43744/#sms/scheduler")
+    driver.get(base_url + "/#sms/scheduler")
 
     date_time = "На 10 секунд"
     print("Встал на ожидание", date_time)

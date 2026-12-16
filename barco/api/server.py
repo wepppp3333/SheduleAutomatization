@@ -1,4 +1,4 @@
-from barco.paths import PROJECT_ROOT, config_path
+from barco.paths import CODE_ROOT, PROJECT_ROOT, config_path
 import hmac
 import json
 import logging
@@ -22,8 +22,8 @@ from barco.mail.agent import acknowledge_event, pending_events
 
 
 BASE_DIR = PROJECT_ROOT
-AUTOMATION_SCRIPT = BASE_DIR / "barco_open_chrome.py"
-PLAYER_CONTROL_SCRIPT = BASE_DIR / "barco_player_control.py"
+AUTOMATION_SCRIPT = CODE_ROOT / "barco_open_chrome.py"
+PLAYER_CONTROL_SCRIPT = CODE_ROOT / "barco_player_control.py"
 API_TOKEN = os.getenv("BARCO_API_TOKEN", "")
 
 app = FastAPI(title="Barco Schedule Automation", docs_url=None, redoc_url=None)
@@ -112,6 +112,8 @@ def run_automation(job_id: str, command: list[str], cancellation=None):
     global process
 
     try:
+        if os.getenv('BARCO_PACKAGED') == '1':
+            command = [command[0], '-B', *command[1:]]
         environment = os.environ.copy()
         environment["BARCO_STATUS_PATH"] = str(STATUS_PATH)
         STATUS_PATH.parent.mkdir(parents=True, exist_ok=True)
@@ -153,7 +155,7 @@ def run_automation(job_id: str, command: list[str], cancellation=None):
                     state["status"] = "running"
                     save_timer()
                 process = subprocess.Popen(
-                    [sys.executable, str(PLAYER_CONTROL_SCRIPT), "resume-scheduler"],
+                    [sys.executable, *(['-B'] if os.getenv('BARCO_PACKAGED') == '1' else []), str(PLAYER_CONTROL_SCRIPT), "resume-scheduler"],
                     cwd=BASE_DIR, env=environment,
                 )
                 exit_code = process.wait()
@@ -314,6 +316,16 @@ def cancel_restart(x_guardian_key: str = Header(default='')):
     with state_lock:
         maintenance_until = 0.0
     return {'status': 'released'}
+
+
+@app.post('/maintenance/drain-for-update')
+def prepare_update(x_guardian_key: str = Header(default='')):
+    global maintenance_until
+    prepare_restart(x_guardian_key)
+    with state_lock:
+        # Installer work can take longer than a simple guardian restart.
+        maintenance_until = time.monotonic() + 600
+    return {'status': 'draining', 'expires_in': 600}
 
 
 class ReviewedJob(BaseModel):
