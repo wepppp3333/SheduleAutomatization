@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 import hmac
 import ipaddress
 import json
+import logging
 import os
 from pathlib import Path
 import socket
@@ -21,6 +22,8 @@ from typing import Literal
 import httpx
 
 from barco.paths import PROJECT_ROOT, config_path
+
+logger = logging.getLogger('barco-guardian')
 
 
 def tail_ip(value):
@@ -113,11 +116,15 @@ class Guardian:
 
     def port_free(self):
         try:
-            with socket.create_connection(('127.0.0.1', 8080), timeout=.5):
+            # Allow the local TCP stack time to report an explicit refusal.
+            # A timeout remains unknown, never permission to start another API.
+            with socket.create_connection(('127.0.0.1', 8080), timeout=3):
                 return False
         except ConnectionRefusedError:
             return True
-        except OSError:
+        except OSError as error:
+            logger.warning('Local API port check unconfirmed: %s (errno=%s, winerror=%s)',
+                           type(error).__name__, error.errno, getattr(error, 'winerror', None))
             return False  # Unknown is not proof that the port is free.
 
     def event(self, kind, detail):
@@ -147,6 +154,7 @@ class Guardian:
                 stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
         self.started = time.monotonic()
         self.failures = 0
+        logger.info('API process started: pid=%s; no commands replayed', self.process.pid)
         return {'status': 'starting', 'api_pid': self.process.pid, 'commands_replayed': False}
 
     def tick(self):
@@ -168,6 +176,7 @@ class Guardian:
                 self.snapshot['blocked_reason'] = 'starting'
             except ValueError as error:
                 self.snapshot['blocked_reason'] = str(error)
+                logger.warning('API start deferred: %s', error)
             except OSError:
                 self.snapshot['blocked_reason'] = 'launch_failed'
                 self.event('launch_failed', 'OSError')
@@ -226,6 +235,7 @@ def create_app(manager):
             try:
                 manager.tick()
             except Exception as error:
+                logger.exception('Guardian check failed')
                 manager.event('watch_error', type(error).__name__)
             stop.wait(manager.cfg['poll_seconds'])
 

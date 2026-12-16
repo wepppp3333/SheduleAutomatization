@@ -62,6 +62,16 @@ class GuardianTests(unittest.TestCase):
         self.proc.terminate.assert_not_called()
         self.assertEqual(self.manager.snapshot['blocked_reason'], 'api_alive_but_unconfirmed')
 
+    def test_port_check_allows_only_explicit_refusal(self):
+        # Exercise the real check, not the setup's mock. No network connections.
+        for error, expected in [(ConnectionRefusedError(), True),
+                                (TimeoutError(), False), (OSError(), False)]:
+            with self.subTest(error=type(error).__name__), patch.object(agent.socket, 'create_connection', side_effect=error) as connect:
+                self.assertEqual(agent.Guardian.port_free(self.manager), expected)
+                connect.assert_called_once_with(('127.0.0.1', 8080), timeout=3)
+        with patch.object(agent.socket, 'create_connection'):
+            self.assertFalse(agent.Guardian.port_free(self.manager))
+
     def test_occupied_port_and_budget_do_not_spawn(self):
         self.manager.port_free.return_value = False
         for _ in range(4): self.manager.tick()
