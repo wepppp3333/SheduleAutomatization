@@ -13,6 +13,29 @@ const cinema: Cinema = {
   token_configured: true,
 };
 describe("GuardianPanel", () => {
+  it("displays idle in Russian without changing the protocol", async () => {
+    const user = userEvent.setup();
+    const api = vi.fn(async () => ({
+      api_reachable: true,
+      api_status: "idle",
+      managed: true,
+      needs_review: false,
+    }));
+    render(
+      <GuardianPanel
+        cinema={{ ...cinema, guardian_configured: true }}
+        api={api as Client}
+        notify={vi.fn()}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "Статус агента" }));
+    expect(screen.getByText("Готов к командам")).toBeInTheDocument();
+    expect(screen.queryByText("idle")).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Перезапустить API" }),
+    ).toBeEnabled();
+    expect(api).toHaveBeenCalledTimes(1);
+  });
   it("does not contact an unconfigured guardian", () => {
     const api = vi.fn();
     render(<GuardianPanel cinema={cinema} api={api} notify={vi.fn()} />);

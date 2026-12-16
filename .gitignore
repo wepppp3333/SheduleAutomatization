@@ -12,6 +12,7 @@ ingest_report_config.json
 max_observer_config.json
 guardian_config.json
 guardian_connections.json
+projector_proxy_config.json
 docs/fileemail/
 *.backup-*
 *.tmp

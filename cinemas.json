@@ -2,22 +2,26 @@
   "lukoyanov": {
     "label": "Лукоянов",
     "api_url": "http://100.118.9.80:8080",
+    "projector_web_url": "https://100.118.9.80:43744/",
     "api_token_env": "LUKOYANOV_API_TOKEN",
     "mail_events_enabled": true
   },
   "kinel": {
     "label": "Кинель",
     "api_url": "http://100.78.107.67:8080",
+    "projector_web_url": "https://100.78.107.67:43744/",
     "api_token_env": "KINEL_API_TOKEN"
   },
   "novospasskoye": {
     "label": "Новоспасское",
     "api_url": "http://100.107.6.2:8080",
+    "projector_web_url": "https://100.107.6.2:43744/",
     "api_token_env": "NOVOSPASSKOYE_API_TOKEN"
   },
   "shikhazany": {
     "label": "Шихазаны / Канаш",
     "api_url": "http://100.68.45.107:8080",
+    "projector_web_url": "https://100.68.45.107:43744/",
     "api_token_env": "SHIKHAZANY_API_TOKEN"
   }
 }

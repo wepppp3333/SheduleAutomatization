@@ -561,6 +561,32 @@ export function Overview({
               api={api}
               notify={notify}
             />
+            <section className="guardian-panel">
+              <strong>Веб-интерфейс проектора</strong>
+              {detail.projector_web_url ? (
+                <>
+                  <p>
+                    Откроется в отдельной вкладке через Tailscale. Наличие
+                    ссылки не подтверждает доступность проброса. Вход и
+                    управление выполняются вручную.
+                  </p>
+                  <a
+                    className="button button-default"
+                    href={detail.projector_web_url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    <Globe2 size={15} /> Открыть веб-интерфейс проектора{" "}
+                    <ArrowUpRight size={14} />
+                  </a>
+                </>
+              ) : (
+                <p>
+                  Адрес не настроен. Сначала настройте проброс на компьютере
+                  кинотеатра и добавьте его адрес в конфигурацию Mac.
+                </p>
+              )}
+            </section>
             <div className="security-note">
               <ShieldCheck size={16} />
               <p>

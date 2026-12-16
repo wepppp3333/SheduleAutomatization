@@ -2,6 +2,7 @@
 from contextlib import contextmanager
 from datetime import datetime, timezone
 import hashlib
+import ipaddress
 import json
 import os
 from pathlib import Path
@@ -10,6 +11,7 @@ import shutil
 import sqlite3
 import tempfile
 from uuid import uuid4
+from urllib.parse import urlsplit
 
 from barco.paths import config_path
 from barco.observer.agent import load_config
@@ -18,6 +20,22 @@ from barco.observer.policy import CINEMA_PROFILES
 
 def now():
     return datetime.now(timezone.utc).isoformat()
+
+
+def projector_web_url(cfg):
+    """Only a configured HTTPS link to this cinema's Tailscale computer."""
+    try:
+        value = urlsplit(cfg.get('projector_web_url', ''))
+        expected = urlsplit(cfg.get('api_url', '')).hostname or cfg.get('tailscale_ip')
+        host = ipaddress.ip_address(value.hostname)
+        if (host.version != 4 or host not in ipaddress.ip_network('100.64.0.0/10')
+                or str(host) != expected or value.scheme != 'https' or value.port != 43744
+                or value.username or value.password or value.path not in ('', '/')
+                or value.query or value.fragment):
+            return None
+        return f'https://{host}:43744/'
+    except (ValueError, TypeError):
+        return None
 
 
 def revision(raw):

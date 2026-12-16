@@ -95,3 +95,18 @@ class ProjectLayoutTests(unittest.TestCase):
         self.assertIn('& $python -u -m barco.guardian.agent', script)
         self.assertIn('Guardian launcher FAILED:', script)
         self.assertIn('exit $exitCode', script)
+
+    def test_projector_proxy_installation_is_scoped_and_explicit(self):
+        script=(PROJECT_ROOT/'scripts/windows/configure_projector_proxy.ps1').read_text(encoding='utf-8')
+        self.assertIn('Assert-TailscaleAddress $ControllerIp',script)
+        self.assertIn('Assert-TailscaleAddress $bindIp',script)
+        self.assertIn('"listenaddress=$bindIp"',script)
+        self.assertIn('-LocalAddress $bindIp -RemoteAddress $ControllerIp',script)
+        self.assertIn('A different proxy target already exists',script)
+        self.assertIn('portproxy.backup-',script)
+        self.assertNotIn('portproxy reset',script)
+        self.assertNotIn('Invoke-RestMethod',script)
+        installer=(PROJECT_ROOT/'scripts/windows/install_guardian.ps1').read_text(encoding='utf-8')
+        self.assertIn('configure_projector_proxy.ps1',installer)
+        self.assertIn('$SkipProjectorProxy',installer)
+        self.assertIn('icacls.exe',installer)

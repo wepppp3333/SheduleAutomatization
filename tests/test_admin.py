@@ -189,6 +189,31 @@ class AdminTests(unittest.TestCase):
         self.assertFalse(response.json()['control_enabled'])
         self.assertNotIn('TEST_SECRET_ENV', response.text)
 
+    def test_projector_links_are_restricted_to_cinema_tail_ip(self):
+        cfg = {'api_url':'http://100.118.9.80:8080', 'projector_web_url':'https://100.118.9.80:43744/'}
+        self.assertEqual(data.projector_web_url(cfg), cfg['projector_web_url'])
+        for url in ['javascript:alert(1)', 'https://example.com:43744/',
+                    'https://192.168.100.2:43744/', 'https://100.78.107.67:43744/',
+                    'https://user:secret@100.118.9.80:43744/', 'http://100.118.9.80:43744/',
+                    'https://100.118.9.80:8080/', 'https://100.118.9.80:43744/?token=secret',
+                    'https://100.118.9.80:43744/action', 'https://100.118.9.80:43744/#action']:
+            with self.subTest(url=url):
+                self.assertIsNone(data.projector_web_url(dict(cfg,projector_web_url=url)))
+        self.assertIsNone(data.projector_web_url({'api_url':cfg['api_url']}))
+        self.assertEqual(data.projector_web_url({'tailscale_ip':'100.82.240.85',
+            'projector_web_url':'https://100.82.240.85:43744/'}), 'https://100.82.240.85:43744/')
+
+    def test_overview_returns_link_without_contacting_projector(self):
+        path=self.root/'cinemas.json'
+        cfg=json.loads(path.read_text())
+        cfg['lukoyanov']['projector_web_url']='https://100.118.9.80:43744/'
+        path.write_text(json.dumps(cfg))
+        with patch.object(server,'services',AsyncMock(return_value={})), patch.object(server.httpx,'AsyncClient') as client:
+            response=self.client.get('/api/overview',headers=self.headers)
+        self.assertEqual(response.status_code,200)
+        self.assertEqual(response.json()['cinemas'][0]['projector_web_url'],'https://100.118.9.80:43744/')
+        client.assert_not_called()
+
     def test_token_stable_and_private(self):
         token = server.get_token(self.root)
         self.assertEqual(len(token), 64)

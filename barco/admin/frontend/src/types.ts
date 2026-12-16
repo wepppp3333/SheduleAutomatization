@@ -11,6 +11,7 @@ export type Cinema = {
   checked_at: string | null;
   token_configured: boolean;
   guardian_configured?: boolean;
+  projector_web_url?: string | null;
 };
 export type Overview = {
   cinemas: Cinema[];

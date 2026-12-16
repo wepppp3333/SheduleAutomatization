@@ -36,12 +36,18 @@ Mail и Ingest этим агентом не запускаются. Все пр�
 cd C:\Users\Cinema\Desktop\test\SheduleAutomatization
 git pull
 py -m pip install -r requirements.txt
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\windows\install_guardian.ps1 -ControllerIp 100.120.123.116
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\windows\install_guardian.ps1 -ControllerIp 100.120.123.116 -ProjectorIp 192.168.100.2
 ```
 
 Перед установкой проверить актуальный Tailscale IPv4 Mac: адрес выше указан
 по текущей схеме, а не определяется автоматически. Ввести `INSTALL` только
 после проверки параметров.
+
+Установщик также настраивает веб-проброс 43744 с Tailscale-IP компьютера на
+явно указанный локальный IP проектора. Если `-ProjectorIp` не передан, адрес
+запрашивается перед подтверждением. Для установки без проброса есть явный
+`-SkipProjectorProxy`. Для уже работающего агента используется отдельный
+скрипт без остановки API: см. [веб-доступ](PROJECTOR_WEB.md).
 
 Установка сохраняет существующий API-токен и создаёт отдельный guardian-токен
 в пользовательских переменных среды. Конфиг — `config/guardian_config.json`
@@ -49,6 +55,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\windows\install_gu
 после входа пользователя, интерактивная сессия, без повышенных прав. При сбое
 задачи Windows делает до трёх перезапусков. Старый Startup-ярлык API только этого
 checkout переносится в обратимую резервную копию. Сторонние ярлыки не трогаются.
+Пользователю Cinema выдаётся право Modify только на папку runtime агента,
+чтобы задача Limited могла открывать lock-файл, базу и журналы после установки
+из административного PowerShell. Задача не повышается до Administrator/SYSTEM.
 
 Проверить без команд управления:
 

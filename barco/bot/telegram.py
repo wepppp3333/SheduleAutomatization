@@ -12,7 +12,7 @@ import httpx
 from barco.monitoring.availability import COMPONENTS, STATES, load_config, poll_availability, state_badge
 from barco.observer.notifications import poll_observer
 from barco.bot.max_actions import handle_confirmation, poll_results
-from barco.guardian.control import telegram_callback as guardian_callback
+from barco.guardian.control import telegram_callback as guardian_callback, status_label
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.ext import (
     Application,
@@ -134,12 +134,15 @@ async def whoami(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 def format_cinema_status(label, payload):
-    lines = [f"Статус {label}: {payload.get('status')}",
+    lines = [f"Статус {label}: {status_label(payload.get('status'))}",
              f"Операция: {payload.get('action') or 'не указана'}",
              f"Job ID: {payload.get('job_id') or 'нет'}",
              f"Код завершения: {payload.get('exit_code')}"]
     timer = payload.get("timer", {})
-    lines.append(f"Таймер: {timer.get('status', 'не поддерживается')}")
+    timer_label = {'idle': 'Не активен', 'preparing': 'Подготовка', 'waiting': 'Ожидание',
+                   'resuming': 'Включение очереди', 'completed': 'Завершён', 'failed': 'Ошибка',
+                   'cancelled': 'Отменён', 'interrupted': 'Прерван', 'expired': 'Истёк'}
+    lines.append(f"Таймер: {timer_label.get(timer.get('status'), 'Не подтверждён / не поддерживается')}")
     if timer.get("status") in ("waiting", "resuming") and timer.get("resume_at"):
         lines.append(f"Включение очереди: {timer['resume_at']}")
     observation = payload.get("projector")

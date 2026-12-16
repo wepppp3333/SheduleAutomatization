@@ -23,6 +23,11 @@ GUARD_TOKEN = 'b' * 64
 
 
 class GuardianTests(unittest.TestCase):
+    def test_idle_status_has_readable_label(self):
+        self.assertEqual(control.status_label('idle'), 'Готов к командам')
+        self.assertEqual(control.status_label('unknown'), 'Не подтверждено')
+        self.assertEqual(control.status_label('unrecognized'), 'Неизвестное состояние')
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)

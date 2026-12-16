@@ -20,6 +20,8 @@ export const actionLabels: Record<string, string> = {
   stop_off: "Остановка сеанса и отключение очереди",
 };
 export const jobLabels: Record<string, string> = {
+  idle: "Готов к командам",
+  waiting: "Ожидание",
   pending: "Ожидает подтверждения / очереди",
   submitting: "Отправляется",
   accepted: "Принято API",

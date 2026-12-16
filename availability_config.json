@@ -6,7 +6,8 @@
   "extra_computers": {
     "kozulka": {
       "label": "Козулька",
-      "tailscale_ip": "100.82.240.85"
+      "tailscale_ip": "100.82.240.85",
+      "projector_web_url": "https://100.82.240.85:43744/"
     }
   }
 }

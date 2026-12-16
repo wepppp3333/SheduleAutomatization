@@ -1,4 +1,8 @@
-param([Parameter(Mandatory = $true)][string]$ControllerIp)
+param(
+    [Parameter(Mandatory = $true)][string]$ControllerIp,
+    [string]$ProjectorIp,
+    [switch]$SkipProjectorProxy
+)
 $ErrorActionPreference = "Stop"
 . (Join-Path $PSScriptRoot "common.ps1")
 
@@ -46,11 +50,20 @@ if (Test-Path $startupLink) {
         throw "Another API Startup shortcut exists. Resolve it manually before enabling guardian."
     }
 }
-if ((Read-Host "Type INSTALL to enable managed API, autorun and Tailscale-only firewall rules") -cne "INSTALL") {
+if (-not $SkipProjectorProxy) {
+    if (-not $ProjectorIp) { $ProjectorIp = Read-Host "Enter the projector LAN IPv4 (no URL); use -SkipProjectorProxy to omit web forwarding" }
+    Write-Host "Web forwarding requested: ${bindIp}:43744 -> ${ProjectorIp}:43744, allowed Mac: $ControllerIp"
+}
+if ((Read-Host "Type INSTALL to enable managed API, autorun and the displayed Tailscale-only network rules") -cne "INSTALL") {
     throw "Cancelled without changes."
+}
+if (-not $SkipProjectorProxy) {
+    & (Join-Path $PSScriptRoot 'configure_projector_proxy.ps1') -ControllerIp $ControllerIp -ProjectorIp $ProjectorIp -Confirmed
 }
 $artifacts = Join-Path $ProjectRoot "automation_artifacts\guardian"
 New-Item -ItemType Directory -Force $artifacts | Out-Null
+& icacls.exe $artifacts /grant ("*" + $identity.User.Value + ":(OI)(CI)M") /T
+if ($LASTEXITCODE -ne 0) { throw "Unable to grant the cinema account access to guardian runtime files." }
 $stamp = Get-Date -Format "yyyyMMdd-HHmmssfff"
 if ($existing) { Export-ScheduledTask -TaskName $taskName | Set-Content (Join-Path $artifacts "task.backup-$stamp.xml") }
 $token = [Environment]::GetEnvironmentVariable("BARCO_GUARDIAN_TOKEN", "User")

@@ -11,6 +11,9 @@ cinema APIs over Tailscale. Never run real hardware/import operations as tests.
   `scripts/windows/install_guardian.ps1`; see `docs/GUARDIAN.md`.
 - `barco/api/recovery.py` -> managed API crash barrier; never delete active markers
   or automatically replay interrupted jobs. Operator review required.
+- `scripts/windows/configure_projector_proxy.ps1` -> explicit admin-confirmed,
+  Tailscale-only TCP 43744 forwarding to the supplied private projector IP;
+  called by guardian installation or separately without restarting API.
 - `barco/paths.py` -> stable checkout root and legacy-compatible config discovery.
 - `barco/scheduler/automation.py` -> Excel parsing and Selenium scheduler entry point.
 - `barco/player/control.py` -> state-aware lamp, dowser, playback and Scheduler actions.
@@ -105,6 +108,7 @@ root `.command` launcher. Import worker launchers are LIVE; consult `docs/IMPORT
 
 # Docs Links
 
+- [Projector web forwarding and admin links](docs/PROJECTOR_WEB.md)
 - [API guardian pilot and safeguards](docs/GUARDIAN.md)
 - [Project layout and safe migration](docs/PROJECT_LAYOUT.md)
 - [Operating guide](docs/OPERATIONS.md)

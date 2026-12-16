@@ -11,6 +11,7 @@ const overview: Overview = {
       id: "lukoyanov",
       label: "Лукоянов",
       api_url: "http://100.64.0.1:8080",
+      projector_web_url: "https://100.64.0.1:43744/",
       components: { computer: "up", api: "up", projector: "up" },
       checked_at: new Date().toISOString(),
       token_configured: true,
@@ -136,6 +137,12 @@ describe("Operator UI", () => {
       within(dialog).getByText("http://100.64.0.1:8080"),
     ).toBeInTheDocument();
     expect(requests.every((r) => r.method === "GET")).toBe(true);
+    const projectorLink = within(dialog).getByRole("link", {
+      name: "Открыть веб-интерфейс проектора",
+    });
+    expect(projectorLink).toHaveAttribute("href", "https://100.64.0.1:43744/");
+    expect(projectorLink).toHaveAttribute("target", "_blank");
+    expect(projectorLink).toHaveAttribute("rel", "noopener noreferrer");
     await userEvent.keyboard("{Escape}");
     await waitFor(() =>
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),

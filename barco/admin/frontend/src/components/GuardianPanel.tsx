@@ -2,6 +2,7 @@ import { useState } from "react";
 import { RefreshCw, ShieldCheck, Play, RotateCw, Server } from "lucide-react";
 import type { Cinema, Client, Notify } from "../types";
 import { Badge, Button, Modal } from "./ui";
+import { jobLabels } from "../lib";
 
 type AgentStatus = {
   api_reachable: boolean;
@@ -114,7 +115,10 @@ export function GuardianPanel({
           {status && (
             <div className="guardian-status">
               <span>
-                API: <strong>{status.api_status}</strong>
+                API:{" "}
+                <strong>
+                  {jobLabels[status.api_status] || "Неизвестное состояние"}
+                </strong>
               </span>
               <span>
                 {status.managed

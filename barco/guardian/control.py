@@ -13,6 +13,14 @@ from barco.paths import PROJECT_ROOT, config_path
 from barco.guardian.agent import tail_ip
 
 
+def status_label(value):
+    return {'idle': 'Готов к командам', 'running': 'Выполняется', 'waiting': 'Ожидание',
+            'success': 'Завершено', 'failed': 'Ошибка', 'cancelled': 'Отменено',
+            'interrupted': 'Прервано — нужна проверка', 'unknown': 'Не подтверждено',
+            'starting': 'Запускается', 'already_running': 'Уже работает',
+            'refused': 'Запрос отклонён'}.get(value, 'Неизвестное состояние')
+
+
 def connection(root, cinema):
     path = config_path('guardian_connections.json', root)
     if not path.exists():
@@ -139,8 +147,8 @@ async def telegram_callback(update, cinemas):
         if action == 'status':
             status = await remote_status(PROJECT_ROOT, target)
             await query.edit_message_text(f"Агент восстановления — {cinemas[target]['label']}\n"
-                f"API: {status['api_status']}\nУправляется агентом: {status['managed']}\n"
-                f"Требуется проверка: {status['needs_review']}\nПричина: {status['blocked_reason']}")
+                f"API: {status_label(status['api_status'])}\nУправляется агентом: {'да' if status['managed'] else 'нет'}\n"
+                f"Требуется проверка: {'да' if status['needs_review'] else 'нет'}\nПричина: {status['blocked_reason'] or 'нет'}")
             return
         proposal = await propose(PROJECT_ROOT, target, action, user.id, 'telegram')
         await query.edit_message_text(f"Восстановление API — {cinemas[target]['label']}\n"

@@ -168,6 +168,7 @@ def create_app(root=PROJECT_ROOT, token=None):
                           'components': components, 'checked_at': stamp,
                           'token_configured': bool(os.getenv(cfg.get('api_token_env', ''), ''))})
             sites[-1]['guardian_configured'] = guardians.get(key, {}).get('enabled') is True
+            sites[-1]['projector_web_url'] = data.projector_web_url(cfg)
         obs = data.observer_data(root)
         monitor = data.read_json(config_path('availability_config.json', root), {})
         return {'cinemas': sites, 'services': await services(), 'checkpoints': obs['checkpoints'],
