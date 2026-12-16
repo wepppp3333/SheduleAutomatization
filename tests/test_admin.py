@@ -64,6 +64,19 @@ class AdminTests(unittest.TestCase):
             headers=dict(self.headers, Origin='http://attacker.example')).status_code, 403)
         self.assertEqual(self.client.get('/', headers={'Host': 'attacker.example'}).status_code, 400)
 
+    def test_guardian_confirmation_requires_auth_and_explicit_phrase(self):
+        body = {'id': 'fixture', 'confirmation': 'ВОССТАНОВИТЬ API'}
+        with patch.object(server.guardian_control, 'confirm', AsyncMock(return_value={'status':'starting'})) as send:
+            self.assertEqual(self.client.post('/api/guardian/confirm', json=body).status_code, 401)
+            self.assertEqual(self.client.post('/api/guardian/confirm', json=body,
+                headers={'Authorization':'Bearer test-admin-key'}).status_code, 403)
+            self.assertEqual(self.client.post('/api/guardian/confirm', json=dict(body,confirmation='yes'),
+                headers=self.headers).status_code, 422)
+            send.assert_not_called()
+            response = self.client.post('/api/guardian/confirm', json=body, headers=self.headers)
+            self.assertEqual(response.status_code, 200)
+            send.assert_awaited_once_with(self.root.resolve(), 'fixture', 0, 'admin')
+
     def test_static_shell_has_security_headers(self):
         response = self.client.get('/')
         self.assertEqual(response.status_code, 200)

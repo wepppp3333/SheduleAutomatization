@@ -1,0 +1,7 @@
+{
+  "shikhazany": {
+    "enabled": false,
+    "url": "http://100.68.45.107:8082",
+    "token_env": "SHIKHAZANY_GUARDIAN_TOKEN"
+  }
+}

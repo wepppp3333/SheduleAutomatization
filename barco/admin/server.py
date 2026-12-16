@@ -25,6 +25,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from barco.paths import PROJECT_ROOT, config_path
 from barco.monitoring.availability import command, local_network_health, probe_cinema
 from barco.admin import data
+from barco.guardian import control as guardian_control
 
 PORT = 8877
 LABEL = 'local.barco.admin'
@@ -51,6 +52,17 @@ class ApplyChange(BaseModel):
     expires: int
     confirmation: Literal['ПРИМЕНИТЬ']
     acknowledge_live: bool
+
+
+class GuardianAction(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    action: Literal['start', 'restart']
+
+
+class GuardianConfirmation(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    id: str
+    confirmation: Literal['ВОССТАНОВИТЬ API']
 
 
 def get_token(root):
@@ -143,6 +155,7 @@ def create_app(root=PROJECT_ROOT, token=None):
         stored = data.read_json(root / 'automation_artifacts' / 'availability_state.json', {})
         manual = data.read_json(root / 'automation_artifacts' / 'admin' / 'probes.json', {})
         sites = []
+        guardians = data.read_json(config_path('guardian_connections.json', root), {})
         for key, cfg in configs.items():
             components = {component: (stored.get('states', {}).get(key + ':' + component, {}).get('stable')
                                       or stored.get('states', {}).get(key + ':' + component, {}).get('candidate')
@@ -154,6 +167,7 @@ def create_app(root=PROJECT_ROOT, token=None):
             sites.append({'id': key, 'label': cfg['label'], 'api_url': cfg.get('api_url'),
                           'components': components, 'checked_at': stamp,
                           'token_configured': bool(os.getenv(cfg.get('api_token_env', ''), ''))})
+            sites[-1]['guardian_configured'] = guardians.get(key, {}).get('enabled') is True
         obs = data.observer_data(root)
         monitor = data.read_json(config_path('availability_config.json', root), {})
         return {'cinemas': sites, 'services': await services(), 'checkpoints': obs['checkpoints'],
@@ -189,6 +203,33 @@ def create_app(root=PROJECT_ROOT, token=None):
     @app.get('/api/history')
     def history():
         return data.history(root)
+
+    @app.get('/api/guardian/{cinema}')
+    async def guardian_status(cinema: str):
+        try:
+            return await guardian_control.remote_status(root, cinema)
+        except ValueError as error:
+            raise HTTPException(503, str(error))
+        except Exception:
+            raise HTTPException(503, 'Агент восстановления недоступен. Проверьте Tailscale, установку и отдельный токен.')
+
+    @app.post('/api/guardian/{cinema}/preview')
+    async def guardian_preview(cinema: str, action: GuardianAction):
+        try:
+            return await guardian_control.propose(root, cinema, action.action, 0, 'admin')
+        except ValueError as error:
+            raise HTTPException(409, str(error))
+        except Exception:
+            raise HTTPException(503, 'Агент восстановления не отвечает. Запрос не отправлен.')
+
+    @app.post('/api/guardian/confirm')
+    async def guardian_confirm(body: GuardianConfirmation):
+        try:
+            result = await guardian_control.confirm(root, body.id, 0, 'admin')
+        except ValueError as error:
+            raise HTTPException(409, str(error))
+        data.audit(root, 'guardian_command', result)
+        return result
 
     @app.get('/api/max')
     def max_settings():

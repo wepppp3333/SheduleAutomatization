@@ -29,8 +29,15 @@ import {
   jobLabels,
   statusLabels,
 } from "../lib";
-import type { Cinema, HistoryData, Overview as OverviewData } from "../types";
+import type {
+  Cinema,
+  Client,
+  HistoryData,
+  Notify,
+  Overview as OverviewData,
+} from "../types";
 import { Badge, Button, Empty, Modal } from "./ui";
+import { GuardianPanel } from "./GuardianPanel";
 
 const componentInfo = [
   { id: "computer", label: "Компьютер", Icon: Monitor },
@@ -120,11 +127,15 @@ export function Overview({
   history,
   query,
   onPage,
+  api,
+  notify,
 }: {
   data: OverviewData;
   history: HistoryData | null;
   query: string;
   onPage: (page: "history" | "max") => void;
+  api: Client;
+  notify: Notify;
 }) {
   const [filter, setFilter] = useState("all");
   const [layout, setLayout] = useState<"grid" | "list">("grid");
@@ -544,6 +555,12 @@ export function Overview({
                 </div>
               ))}
             </div>
+            <GuardianPanel
+              key={detail.id}
+              cinema={detail}
+              api={api}
+              notify={notify}
+            />
             <div className="security-note">
               <ShieldCheck size={16} />
               <p>

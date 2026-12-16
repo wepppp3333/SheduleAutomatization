@@ -3555,3 +3555,51 @@ button {
 .dialog-note {
   font-size: 11px;
 }
+
+.guardian-panel {
+  border: 1px solid #e6ecf5;
+  border-radius: 9px;
+  padding: 15px;
+  margin-top: 22px;
+}
+.guardian-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #7a8ea9;
+}
+.guardian-heading strong {
+  font-size: 12px;
+  color: #536987;
+}
+.guardian-heading .badge {
+  margin-left: auto;
+  font-size: 8px;
+}
+.guardian-panel > p {
+  font-size: 11px;
+  line-height: 1.9;
+  color: #7e8da5;
+  margin: 12px 0;
+}
+.guardian-status {
+  display: grid;
+  gap: 7px;
+  margin: 14px 0;
+  font-size: 10px;
+  color: #7b8ea8;
+}
+.guardian-status code {
+  font: 9px var(--mono);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.guardian-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+.guardian-buttons .button {
+  font-size: 10px;
+}

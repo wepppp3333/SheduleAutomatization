@@ -10,6 +10,8 @@ automation_artifacts/
 mail_agent_config.json
 ingest_report_config.json
 max_observer_config.json
+guardian_config.json
+guardian_connections.json
 docs/fileemail/
 *.backup-*
 *.tmp

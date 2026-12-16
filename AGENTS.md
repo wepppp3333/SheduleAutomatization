@@ -6,6 +6,11 @@ cinema APIs over Tailscale. Never run real hardware/import operations as tests.
 
 # Directory Map
 
+- `barco/guardian/` -> independent Windows API supervisor and fixed, one-shot,
+  human-confirmed Mac recovery requests; no hardware commands. Pilot setup:
+  `scripts/windows/install_guardian.ps1`; see `docs/GUARDIAN.md`.
+- `barco/api/recovery.py` -> managed API crash barrier; never delete active markers
+  or automatically replay interrupted jobs. Operator review required.
 - `barco/paths.py` -> stable checkout root and legacy-compatible config discovery.
 - `barco/scheduler/automation.py` -> Excel parsing and Selenium scheduler entry point.
 - `barco/player/control.py` -> state-aware lamp, dowser, playback and Scheduler actions.
@@ -100,6 +105,7 @@ root `.command` launcher. Import worker launchers are LIVE; consult `docs/IMPORT
 
 # Docs Links
 
+- [API guardian pilot and safeguards](docs/GUARDIAN.md)
 - [Project layout and safe migration](docs/PROJECT_LAYOUT.md)
 - [Operating guide](docs/OPERATIONS.md)
 - [Architecture](docs/ARCHITECTURE.md)

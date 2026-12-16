@@ -10,6 +10,7 @@ export type Cinema = {
   components: Components;
   checked_at: string | null;
   token_configured: boolean;
+  guardian_configured?: boolean;
 };
 export type Overview = {
   cinemas: Cinema[];

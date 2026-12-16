@@ -132,7 +132,7 @@ async def poll_results_once(credentials, path=DATABASE):
                     state, text = 'interrupted', 'Результат не подтверждён: API перезапущен или появилось другое задание.'
                 elif payload.get('status') == 'success' and payload.get('exit_code') == 0:
                     state, text = 'success', 'API подтвердил успешное завершение команды.'
-                elif payload.get('status') in ('failed', 'cancelled'):
+                elif payload.get('status') in ('failed', 'cancelled', 'interrupted'):
                     state, text = payload['status'], 'Команда завершилась ошибкой или отменена. Проверьте «Статус».'
                 else:
                     continue  # Including the 15-minute waiting state; no early success report.

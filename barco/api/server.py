@@ -7,12 +7,16 @@ import socket
 import subprocess
 import sys
 import threading
+import time
 from datetime import datetime, timedelta
 from pathlib import Path
 from uuid import uuid4
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, Header, HTTPException
+from pydantic import BaseModel, ConfigDict
+from typing import Literal
+from barco.api.recovery import RecoveryJournal
 
 from barco.mail.agent import acknowledge_event, pending_events
 
@@ -40,6 +44,8 @@ TIMER_PATH = BASE_DIR / "automation_artifacts" / "scheduler_timer.json"
 STATUS_PATH = BASE_DIR / "automation_artifacts" / "player_status.json"
 timer_state = {"status": "idle", "resume_at": None}
 logger = logging.getLogger("barco-api")
+recovery = RecoveryJournal(BASE_DIR / 'automation_artifacts' / 'api_recovery.json')
+maintenance_until = 0.0
 
 
 def save_timer():
@@ -72,6 +78,15 @@ def recover_timer():
 def stop_pending_timer():
     with state_lock:
         cancel_timer_locked()
+
+
+@app.on_event('startup')
+def recover_interrupted_operation():
+    # A previous subprocess may still exist: starting HTTP must not authorize
+    # another command until an operator reviews the durable active-job marker.
+    if recovery.read().get('status') == 'active':
+        state.update(status='interrupted', job_id=None, action=None,
+                     error='Previous managed API job requires operator review; no command replayed.')
 
 
 def cancel_timer_locked():
@@ -160,12 +175,24 @@ def run_automation(job_id: str, command: list[str], cancellation=None):
         with state_lock:
             if state["job_id"] == job_id:
                 state["finished_at"] = datetime.now().isoformat(timespec="seconds")
-                process = None
+                try:
+                    if recovery.enabled() and process is not None and process.poll() is None:
+                        raise ValueError('Worker exit is not confirmed')
+                    recovery.finish(job_id, state['status'])
+                except (OSError, ValueError):
+                    state.update(status='interrupted', error='Recovery journal could not be finalized; operator review required.')
+                else:
+                    process = None
 
 
 def start_job(action: str, command: list[str]):
     global timer_cancel
     with state_lock:
+        if time.monotonic() < maintenance_until:
+            raise HTTPException(409, 'API is draining for a confirmed restart')
+        if state['status'] == 'interrupted' or (recovery.read().get('status') == 'active'
+                                                and state['status'] not in ('running', 'waiting')):
+            raise HTTPException(409, 'Interrupted job requires operator review; automatic replay forbidden')
         # A new command revokes an outstanding delayed enable, even if busy.
         cancel_timer_locked()
         if state["status"] == "running":
@@ -179,6 +206,7 @@ def start_job(action: str, command: list[str]):
             )
 
         job_id = str(uuid4())
+        recovery.begin(job_id, action)
         state.update(
             {
                 "job_id": job_id,
@@ -201,7 +229,13 @@ def start_job(action: str, command: list[str]):
         args=(job_id, command, cancellation),
         daemon=True,
     )
-    worker.start()
+    try:
+        worker.start()
+    except Exception:
+        with state_lock:
+            if state['job_id'] == job_id:
+                state.update(status='interrupted', error='Worker startup failed; operator review required.')
+        raise
     return {"status": "started", "job_id": job_id, "action": action}
 
 
@@ -245,6 +279,7 @@ def get_status(x_api_key: str = Header(default="")):
     with state_lock:
         result = dict(state)
         result["timer"] = dict(timer_state)
+        result['maintenance'] = time.monotonic() < maintenance_until
         try:
             result["projector"] = json.loads(STATUS_PATH.read_text(encoding="utf-8"))
         except (OSError, ValueError):
@@ -252,10 +287,60 @@ def get_status(x_api_key: str = Header(default="")):
         return result
 
 
+def require_guardian(key):
+    expected = os.getenv('BARCO_GUARDIAN_TOKEN', '')
+    if len(expected) < 32 or not hmac.compare_digest(key.encode(), expected.encode()):
+        raise HTTPException(401, 'Guardian authorization required')
+
+
+@app.post('/maintenance/drain')
+def prepare_restart(x_guardian_key: str = Header(default='')):
+    global maintenance_until
+    require_guardian(x_guardian_key)
+    with state_lock:
+        if (state['status'] not in ('idle', 'success', 'failed', 'cancelled')
+                or timer_state['status'] in ('preparing', 'waiting', 'resuming')):
+            raise HTTPException(409, 'Active, delayed or interrupted job: restart refused')
+        if recovery.read().get('status') == 'active':
+            raise HTTPException(409, 'Unresolved recovery journal: restart refused')
+        maintenance_until = time.monotonic() + 30
+        return {'status': 'draining', 'expires_in': 30}
+
+
+@app.post('/maintenance/cancel')
+def cancel_restart(x_guardian_key: str = Header(default='')):
+    global maintenance_until
+    require_guardian(x_guardian_key)
+    with state_lock:
+        maintenance_until = 0.0
+    return {'status': 'released'}
+
+
+class ReviewedJob(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    job_id: str
+    confirmation: Literal['REVIEWED_INTERRUPTED_JOB']
+
+
+@app.post('/maintenance/acknowledge-interrupted')
+def acknowledge_interrupted(body: ReviewedJob, x_guardian_key: str = Header(default='')):
+    require_guardian(x_guardian_key)
+    with state_lock:
+        marker = recovery.read()
+        if process is not None and process.poll() is None:
+            raise HTTPException(409, 'Worker is still alive; review cannot release new jobs')
+        if state['status'] != 'interrupted' or marker.get('job_id') != body.job_id or marker.get('status') != 'active':
+            raise HTTPException(409, 'Recovery state differs; inspect it again')
+        recovery.finish(body.job_id, 'operator_reviewed', reviewed=True)
+        state.update(status='idle', job_id=None, action=None, error=None)
+    return {'status': 'idle', 'commands_replayed': False}
+
+
 @app.get('/capabilities')
 def capabilities(x_api_key: str = Header(default='')):
     require_api_token(x_api_key)
     return {'manual_confirmation_protocol': 1,
+            'guardian_restart_protocol': 1,
             'actions': ['enable-schedule', 'shutdown-and-schedule',
                         'stop-and-disable-schedule', 'stop-and-resume-later']}
 

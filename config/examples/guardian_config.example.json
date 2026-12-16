@@ -1,0 +1,9 @@
+{
+  "enabled": false,
+  "bind_host": "100.68.45.107",
+  "controller_ips": ["100.120.123.116"],
+  "poll_seconds": 15,
+  "failure_checks": 3,
+  "startup_grace_seconds": 45,
+  "max_starts": 3
+}

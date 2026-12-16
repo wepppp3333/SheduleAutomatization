@@ -12,6 +12,7 @@ import httpx
 from barco.monitoring.availability import COMPONENTS, STATES, load_config, poll_availability, state_badge
 from barco.observer.notifications import poll_observer
 from barco.bot.max_actions import handle_confirmation, poll_results
+from barco.guardian.control import telegram_callback as guardian_callback
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.ext import (
     Application,
@@ -90,6 +91,7 @@ def main_keyboard():
         [InlineKeyboardButton("Статус", callback_data="status_menu")],
         [InlineKeyboardButton("Доступность кинотеатров", callback_data="availability")],
         [InlineKeyboardButton("Отчёт торрентов и Ingest", callback_data="ingest_report_menu")],
+        [InlineKeyboardButton("Восстановление API", callback_data="guardian_menu")],
     ])
     return InlineKeyboardMarkup(rows)
 
@@ -163,8 +165,24 @@ async def button(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if query.data.startswith('mx:'):
         await handle_confirmation(update, get_cinema_credentials, ALLOWED_USER_IDS)
         return
+    if query.data.startswith('gc:'):
+        await guardian_callback(update, CINEMAS)
+        return
     await query.answer()
     action = query.data
+    if action == 'guardian_menu':
+        await query.edit_message_text('Агент восстановления API. Не управляет проектором.',
+            reply_markup=InlineKeyboardMarkup([
+                [InlineKeyboardButton('Статус агента', callback_data='guardian_status_menu')],
+                [InlineKeyboardButton('Запустить API', callback_data='guardian_start_menu')],
+                [InlineKeyboardButton('Перезапустить свободный API', callback_data='guardian_restart_menu')],
+                [InlineKeyboardButton('Назад', callback_data='main')]]))
+        return
+    if action in ('guardian_status_menu','guardian_start_menu','guardian_restart_menu'):
+        selected = action.split('_')[1]
+        await query.edit_message_text('Выберите кинотеатр с установленным агентом восстановления:',
+                                     reply_markup=cinema_keyboard('gc:' + selected))
+        return
     if action == "availability":
         await query.edit_message_text(availability_text(), reply_markup=main_keyboard())
         return

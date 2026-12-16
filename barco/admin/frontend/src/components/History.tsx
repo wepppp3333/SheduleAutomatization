@@ -83,11 +83,15 @@ export function History({
       title:
         r.kind === "max_settings"
           ? "Изменены настройки MAX"
-          : "Проверка соединений",
+          : r.kind === "guardian_command"
+            ? "Запрос восстановления API"
+            : "Проверка соединений",
       description:
         r.kind === "max_settings"
           ? "Изменения проверены и сохранены через панель"
-          : "Проверены сеть Mac и подключения кинотеатров. Команды управления не отправлялись.",
+          : r.kind === "guardian_command"
+            ? "Подтверждённый сервисный запрос. Результат и причину смотрите в подробностях; это не подтверждение готовности проектора."
+            : "Проверены сеть Mac и подключения кинотеатров. Команды управления не отправлялись.",
       detail:
         r.kind === "max_settings" && Array.isArray(r.detail)
           ? (r.detail as Difference[])
@@ -99,8 +103,9 @@ export function History({
               .join("\n")
           : JSON.stringify(r.detail, null, 2),
       stamp: date(r.created, true) + " МСК",
-      status: "success",
-      statusLabel: "Сохранено",
+      status: r.kind === "guardian_command" ? "unknown" : "success",
+      statusLabel:
+        r.kind === "guardian_command" ? "Сервисный запрос" : "Сохранено",
       Icon: r.kind === "max_settings" ? Braces : ShieldCheck,
     }));
   }, [category, data, cinema, overview]);

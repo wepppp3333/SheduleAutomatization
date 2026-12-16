@@ -467,6 +467,8 @@ export default function App() {
               history={history}
               query={query}
               onPage={navigate}
+              api={api}
+              notify={notify}
             />
           ) : page === "history" ? (
             <History data={history} overview={data} query={query} />
