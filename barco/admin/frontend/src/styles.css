@@ -624,6 +624,9 @@ button {
   gap: 20px;
   padding: 21px 21px 18px;
 }
+.network-panel > .panel-heading {
+  flex-wrap: wrap;
+}
 .panel-heading h2 {
   font-size: 13px;
   font-weight: 700;

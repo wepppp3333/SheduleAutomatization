@@ -4,12 +4,12 @@
 Python and dependencies are included. Tailscale must be installed and signed in;
 Chrome must be installed. No projector commands are sent by the installer.
 
-This EXE is **unsigned and not yet tested on Windows**. Transfer/install only
+This EXE is **unsigned; the new pairing protocol is not yet tested on Windows**. The initial 0.1.0 installation/API pilot succeeded on Kozulka. Transfer/install only
 on the approved Kozulka pilot PC. Check the SHA-256 against the adjacent file.
 Do not disable security protection globally. If Windows blocks it, report the
 exact message before proceeding.
 
-Build: `0.1.0-pilot.1-84f750b10266`.
+Build: `0.1.1-pilot.1-9c3d807b2bfe`.
 
 From an existing Windows checkout, execute in this order:
 
@@ -33,3 +33,5 @@ Do not test Player/Control, scheduling, Mail, MAX confirmations or Ingest.
 
 See [the full guide](../../docs/WINDOWS_INSTALLER.md). This binary is stored in
 Git only to simplify the first pilot. Future releases should use release assets.
+
+Version 0.1.1 adds one-time pairing: update the existing installation, then Mac admin → Kozulka → «Подключить по коду». Paste that code in Windows «Подключение и статус → Сопряжение с Mac». See [pairing safeguards](../../docs/PAIRING.md). No projector commands are sent.

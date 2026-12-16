@@ -38,6 +38,7 @@ import type {
 } from "../types";
 import { Badge, Button, Empty, Modal } from "./ui";
 import { GuardianPanel } from "./GuardianPanel";
+import { PairingPanel, NewCinemaPairing } from "./PairingPanel";
 
 const componentInfo = [
   { id: "computer", label: "Компьютер", Icon: Monitor },
@@ -129,6 +130,7 @@ export function Overview({
   onPage,
   api,
   notify,
+  onPaired,
 }: {
   data: OverviewData;
   history: HistoryData | null;
@@ -136,6 +138,7 @@ export function Overview({
   onPage: (page: "history" | "max") => void;
   api: Client;
   notify: Notify;
+  onPaired: () => void;
 }) {
   const [filter, setFilter] = useState("all");
   const [layout, setLayout] = useState<"grid" | "list">("grid");
@@ -278,6 +281,7 @@ export function Overview({
                   <List size={17} />
                 </button>
               </div>
+              <NewCinemaPairing api={api} notify={notify} onPaired={onPaired} />
             </div>
             <div className="network-toolbar">
               <div
@@ -560,6 +564,13 @@ export function Overview({
               cinema={detail}
               api={api}
               notify={notify}
+            />
+            <PairingPanel
+              key={"pair-" + detail.id}
+              cinema={detail}
+              api={api}
+              notify={notify}
+              onPaired={onPaired}
             />
             <section className="guardian-panel">
               <strong>Веб-интерфейс проектора</strong>

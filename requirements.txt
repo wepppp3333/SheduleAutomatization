@@ -5,3 +5,4 @@ python-telegram-bot
 selenium
 uvicorn
 defusedxml
+cryptography>=46

@@ -76,7 +76,8 @@ class Guardian:
         with self.db() as db:
             db.executescript('''CREATE TABLE IF NOT EXISTS requests
                 (id TEXT PRIMARY KEY, action TEXT, status TEXT, result TEXT, created REAL);
-                CREATE TABLE IF NOT EXISTS events (created REAL, kind TEXT, detail TEXT);''')
+                CREATE TABLE IF NOT EXISTS events (created REAL, kind TEXT, detail TEXT);
+                CREATE TABLE IF NOT EXISTS pairing_claims (id TEXT PRIMARY KEY, created REAL);''')
 
     @contextmanager
     def db(self):
@@ -93,7 +94,33 @@ class Guardian:
     def status(self):
         with self.lock:
             return dict(self.snapshot, protocol=1, instance=self.instance,
+                        pairing_protocol=1,
                         managed=self.owned_alive(), api_pid=self.process.pid if self.owned_alive() else None)
+
+    def pairing_offer(self, identifier, auth):
+        import re
+        if not re.fullmatch(r'[0-9a-f]{32}',identifier) or not re.fullmatch(r'[0-9a-f]{64}',auth):
+            raise HTTPException(403,'Pairing authorization required')
+        path=self.directory/'pairing_offer.json'
+        if not path.exists():raise HTTPException(404,'Pairing offer not prepared')
+        if path.stat().st_size>16384:raise HTTPException(503,'Invalid pairing offer')
+        try:
+            offer=json.loads(path.read_text(encoding='utf-8'))
+            if not isinstance(offer,dict) or offer.get('version')!=1 or not all(isinstance(offer.get(k),str) for k in ('nonce','ciphertext','auth_digest')):
+                raise HTTPException(503,'Invalid pairing offer')
+            if offer.get('id')!=identifier:raise HTTPException(404,'Pairing offer not prepared')
+            import hashlib
+            if not hmac.compare_digest(offer.get('auth_digest',''),hashlib.sha256(auth.encode()).hexdigest()):
+                raise HTTPException(403,'Pairing authorization required')
+            if type(offer.get('expires')) is not int or not time.time()<offer['expires']<=time.time()+330:
+                raise HTTPException(410,'Pairing offer expired')
+        except (ValueError,TypeError):raise HTTPException(503,'Invalid pairing offer')
+        if not self.probe()['api_reachable']:
+            raise HTTPException(425,'API not ready for pairing yet')
+        with self.db() as db:
+            try:db.execute('INSERT INTO pairing_claims VALUES(?,?)',(identifier,time.time()))
+            except sqlite3.IntegrityError:raise HTTPException(410,'Pairing offer already consumed')
+        return {key:offer[key] for key in ('version','id','expires','nonce','ciphertext')}
 
     def local(self, method, path):
         # Not a proxy: every caller supplies a hard-coded local API route.
@@ -263,6 +290,9 @@ def create_app(manager):
         from fastapi.responses import JSONResponse
         if not request.client or request.client.host not in manager.cfg['controller_ips']:
             return JSONResponse({'detail': 'Controller address not allowed'}, status_code=403)
+        if request.method=='GET' and request.url.path.startswith('/pairing/'):
+            # Separate encrypted, one-use enrollment; never authorizes /command.
+            return await call_next(request)
         key = request.headers.get('x-guardian-key', '')
         if not hmac.compare_digest(key.encode(), manager.token.encode()):
             return JSONResponse({'detail': 'Guardian authorization required'}, status_code=401)
@@ -271,6 +301,10 @@ def create_app(manager):
     @app.get('/status')
     def status():
         return manager.status()
+
+    @app.get('/pairing/{identifier}')
+    def pairing(identifier: str, x_pairing_auth: str = Header(default='')):
+        return manager.pairing_offer(identifier,x_pairing_auth)
 
     @app.post('/command')
     def run(body: Command):

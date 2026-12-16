@@ -6,6 +6,9 @@ cinema APIs over Tailscale. Never run real hardware/import operations as tests.
 
 # Directory Map
 
+- `barco/pairing/` -> one-use, AES-GCM encrypted enrollment on existing guardian
+  port 8082; admin stays loopback-only. Exact cinema/IP binding, no API/guardian
+  tokens in browser responses, no controls or implicit MAX activation. See docs/PAIRING.md.
 - `packaging/windows/` -> offline NSIS EXE builder, hash-pinned Windows CPython
   and wheels, explicit setup/update UI, packaged guardian bootstrap. Never run
   installer Windows effects in tests. See `docs/WINDOWS_INSTALLER.md`.
@@ -116,6 +119,7 @@ root `.command` launcher. Import worker launchers are LIVE; consult `docs/IMPORT
 
 # Docs Links
 
+- [One-time cinema pairing](docs/PAIRING.md)
 - [Windows EXE pilot and update safeguards](docs/WINDOWS_INSTALLER.md)
 - [Projector web forwarding and admin links](docs/PROJECTOR_WEB.md)
 - [API guardian pilot and safeguards](docs/GUARDIAN.md)

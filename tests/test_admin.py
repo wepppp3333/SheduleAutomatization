@@ -77,6 +77,29 @@ class AdminTests(unittest.TestCase):
             self.assertEqual(response.status_code, 200)
             send.assert_awaited_once_with(self.root.resolve(), 'fixture', 0, 'admin')
 
+    def test_pairing_requires_auth_csrf_confirmation_and_no_remote_controls(self):
+        body={'cinema':'kozulka','confirmation':'СОПРЯЧЬ'}
+        with patch.object(server.pairing,'begin',return_value={'id':'fixture','code':'BC1-TEST'}) as begin:
+            self.assertEqual(self.client.post('/api/pairing',json=body).status_code,401)
+            self.assertEqual(self.client.post('/api/pairing',json=body,headers={'Authorization':'Bearer test-admin-key'}).status_code,403)
+            self.assertEqual(self.client.post('/api/pairing',json=dict(body,confirmation='yes'),headers=self.headers).status_code,422)
+            begin.assert_not_called()
+            self.assertEqual(self.client.post('/api/pairing',json=body,headers=self.headers).status_code,200)
+            begin.assert_called_once_with(self.root.resolve(),'kozulka',None,None)
+
+    def test_completed_pairing_reloads_only_fixed_local_bot_service(self):
+        with patch.object(server.pairing,'check',AsyncMock(return_value={'id':'fixture','cinema':'kozulka','state':'completed'})), \
+             patch.object(server.pairing,'claim_bot_reload',return_value=True), \
+             patch.object(server.pairing,'record_bot_reload') as record, \
+             patch.object(server,'command',AsyncMock(return_value=(0,''))) as command:
+            response=self.client.post('/api/pairing/fixture/check',json={},headers=self.headers)
+            self.assertEqual(response.status_code,200)
+            self.assertTrue(response.json()['bot_reload_ok'])
+            self.assertEqual(command.await_count,1)
+            self.assertEqual(command.await_args.args[:3],('/bin/launchctl','kickstart','-k'))
+            self.assertTrue(command.await_args.args[3].endswith('/local.barco.telegram'))
+            record.assert_called_once_with(self.root.resolve(),'fixture',True)
+
     def test_static_shell_has_security_headers(self):
         response = self.client.get('/')
         self.assertEqual(response.status_code, 200)

@@ -70,7 +70,7 @@ def verify_windows_dependencies(wheels):
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--version',default='0.1.0-pilot.1')
+    parser.add_argument('--version',default='0.1.1-pilot.1')
     args=parser.parse_args()
     if not re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9._-]{0,59}',args.version):
         raise ValueError('Unsafe version label')
@@ -112,8 +112,10 @@ def main():
     (payload/'manifest.json').write_text(json.dumps({'schema':1,'version':args.version,'release_id':release,'files':files},indent=2))
     output=ROOT/'dist';output.mkdir(exist_ok=True)
     installer=output/f'BarcoAutomationSetup-{release}-x64.exe'
+    match=re.match(r'(\d+)\.(\d+)\.(\d+)',args.version)
+    numeric='.'.join(match.groups())+'.0' if match else '0.0.0.0'
     subprocess.run(['makensis','-V2',f'-DPAYLOAD={payload}',f'-DOUTPUT={installer}',
-                    f'-DVERSION={args.version}',str(ROOT/'packaging/windows/installer.nsi')],check=True)
+                    f'-DVERSION={args.version}',f'-DNUMERIC_VERSION={numeric}',str(ROOT/'packaging/windows/installer.nsi')],check=True)
     checksum=sha(installer)
     installer.with_suffix('.exe.sha256').write_text(checksum+'  '+installer.name+'\n')
     print(json.dumps({'installer':str(installer),'sha256':checksum,'release_id':release},indent=2))

@@ -33,7 +33,7 @@ try {
     # The embedded runtime never needs py, pip, a global Python or Git on the cinema PC.
     & $python -B -m barco.installer.package verify --payload $PayloadRoot
     if ($LASTEXITCODE -ne 0) { throw 'Проверка целостности пакета не прошла.' }
-    & $python -B -c "import fastapi, httpx, uvicorn, selenium, openpyxl, defusedxml, sqlite3; import barco.api.server"
+    & $python -B -c "import fastapi, httpx, uvicorn, selenium, openpyxl, defusedxml, sqlite3; from cryptography.hazmat.primitives.ciphers.aead import AESGCM; import barco.api.server"
     if ($LASTEXITCODE -ne 0) { throw 'Встроенный Python не прошёл проверку зависимостей.' }
     $tailscale = 'C:\Program Files\Tailscale\tailscale.exe'
     if (-not (Test-Path $tailscale)) { throw 'Установите Tailscale с https://tailscale.com/download/windows, войдите в аккаунт и повторите установку.' }
@@ -56,7 +56,7 @@ try {
     if ((Test-Path $InstallRoot) -and -not (Test-Path (Join-Path $InstallRoot 'bundle_install.json')) -and @(Get-ChildItem $InstallRoot -Force).Count -gt 0) { throw 'Папка не пустая и не принадлежит EXE-установке. Выберите отдельную папку.' }
     $form = New-Object Windows.Forms.Form
     $form.Text = 'Barco Automation — установка / обновление'
-    $form.Size = New-Object Drawing.Size(620,390); $form.StartPosition = 'CenterScreen'
+    $form.Size = New-Object Drawing.Size(620,470); $form.StartPosition = 'CenterScreen'
     $fields = @{}
     $definitions = @(@('cinema','Название кинотеатра','Козулька'), @('controller_ip','Tailscale IPv4 управляющего Mac','100.120.123.116'), @('projector_ip','Локальный IPv4 проектора','192.168.88.4'))
     $y = 20
@@ -67,10 +67,12 @@ try {
         if ($existingCfg) { $field.ReadOnly = $true }
         $fields[$definition[0]]=$field; $form.Controls.Add($field); $y += 70
     }
-    $note = New-Object Windows.Forms.Label; $note.SetBounds(18,235,560,45)
+    $pairLabel = New-Object Windows.Forms.Label; $pairLabel.Text = 'Код сопряжения из админки Mac (необязательно)'; $pairLabel.SetBounds(18,235,560,22); $form.Controls.Add($pairLabel)
+    $pairCode = New-Object Windows.Forms.TextBox; $pairCode.UseSystemPasswordChar = $true; $pairCode.SetBounds(18,260,560,28); $form.Controls.Add($pairCode)
+    $note = New-Object Windows.Forms.Label; $note.SetBounds(18,305,560,45)
     $note.Text = "Компьютер: $bindIp. Обновление сохраняет настройки и журналы. Только свободные службы этой установки могут быть остановлены. Команды проектору не отправляются."
     $form.Controls.Add($note)
-    $button = New-Object Windows.Forms.Button; $button.Text = 'Подтверждаю установку / обновление'; $button.SetBounds(18,290,560,36)
+    $button = New-Object Windows.Forms.Button; $button.Text = 'Подтверждаю установку / обновление'; $button.SetBounds(18,365,560,36)
     $button.DialogResult = [Windows.Forms.DialogResult]::OK; $form.Controls.Add($button)
     if ($form.ShowDialog() -ne [Windows.Forms.DialogResult]::OK) { throw 'Установка отменена пользователем.' }
     $controllerIp = $fields.controller_ip.Text.Trim(); $projectorIp = $fields.projector_ip.Text.Trim(); $cinema = $fields.cinema.Text.Trim()
@@ -163,6 +165,11 @@ try {
     & $python -B -m barco.installer.package activate --root $InstallRoot --release-id $manifest.release_id
     if ($LASTEXITCODE -ne 0) { throw 'Не удалось активировать версию.' }
     Start-ScheduledTask -TaskName $taskName
+    if ($pairCode.Text.Trim()) {
+        $pairResult = $pairCode.Text | & (Join-Path $InstallRoot ('releases\' + $manifest.release_id + '\runtime\python.exe')) -B -m barco.pairing.windows --root $InstallRoot
+        if ($LASTEXITCODE -ne 0) { [Windows.Forms.MessageBox]::Show('Установка готова, но код сопряжения не принят. Создайте новый код на Mac и введите в окне «Подключение и статус».') | Out-Null }
+        $pairCode.Clear()
+    }
     New-Item 'HKCU:\Software\BarcoAutomation' -Force | Out-Null
     New-ItemProperty 'HKCU:\Software\BarcoAutomation' -Name InstallRoot -Value $InstallRoot -PropertyType String -Force | Out-Null
     $exitCode=0

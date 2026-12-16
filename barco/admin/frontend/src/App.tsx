@@ -469,6 +469,11 @@ export default function App() {
               onPage={navigate}
               api={api}
               notify={notify}
+              onPaired={() => {
+                void api<OverviewData>("overview")
+                  .then(setData)
+                  .catch((e) => notify((e as Error).message, "error"));
+              }}
             />
           ) : page === "history" ? (
             <History data={history} overview={data} query={query} />

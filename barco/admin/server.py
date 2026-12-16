@@ -26,6 +26,7 @@ from barco.paths import PROJECT_ROOT, config_path
 from barco.monitoring.availability import command, local_network_health, probe_cinema
 from barco.admin import data
 from barco.guardian import control as guardian_control
+from barco.pairing import mac as pairing
 
 PORT = 8877
 LABEL = 'local.barco.admin'
@@ -63,6 +64,14 @@ class GuardianConfirmation(BaseModel):
     model_config = ConfigDict(extra='forbid', strict=True)
     id: str
     confirmation: Literal['ВОССТАНОВИТЬ API']
+
+
+class PairingRequest(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    cinema: str
+    confirmation: Literal['СОПРЯЧЬ']
+    label: str | None = None
+    tailscale_ip: str | None = None
 
 
 def get_token(root):
@@ -111,8 +120,13 @@ def create_app(root=PROJECT_ROOT, token=None):
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=['127.0.0.1', 'localhost', 'testserver'])
     check_lock = asyncio.Lock()
+    pairing_lock = asyncio.Lock()
     last_probe = 0.0
     static = Path(__file__).parent / 'static'
+
+    @app.on_event('startup')
+    def recover_pairing():
+        pairing.recover_sessions(root)
 
     @app.middleware('http')
     async def security(request: Request, call_next):
@@ -204,6 +218,28 @@ def create_app(root=PROJECT_ROOT, token=None):
     @app.get('/api/history')
     def history():
         return data.history(root)
+
+    @app.post('/api/pairing')
+    async def begin_pairing(body: PairingRequest):
+        async with pairing_lock:
+            return pairing.begin(root,body.cinema,body.label,body.tailscale_ip)
+
+    @app.post('/api/pairing/{identifier}/check')
+    async def check_pairing(identifier: str):
+        async with pairing_lock:
+            value=await pairing.check(root,identifier)
+            if value['state']=='completed' and pairing.claim_bot_reload(root,identifier):
+                # Fixed local service only; never forwards a command to a cinema.
+                code,_=await command('/bin/launchctl','kickstart','-k',f"gui/{getattr(os,'getuid',lambda:0)()}/local.barco.telegram",timeout=10)
+                value['bot_reload_ok']=code==0
+                pairing.record_bot_reload(root,identifier,code==0)
+                data.audit(root,'cinema_paired',{'cinema':value['cinema'],'bot_reload_ok':code==0})
+            return value
+
+    @app.post('/api/pairing/{identifier}/cancel')
+    async def cancel_pairing(identifier: str):
+        async with pairing_lock:
+            return pairing.cancel(root,identifier)
 
     @app.get('/api/guardian/{cinema}')
     async def guardian_status(cinema: str):

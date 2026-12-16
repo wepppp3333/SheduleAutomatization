@@ -6,11 +6,11 @@ Name "Barco Automation - pilot"
 OutFile "${OUTPUT}"
 InstallDir "$LOCALAPPDATA\BarcoAutomation"
 InstallDirRegKey HKCU "Software\BarcoAutomation" "InstallRoot"
-VIProductVersion "0.1.0.0"
+VIProductVersion "${NUMERIC_VERSION}"
 VIAddVersionKey "ProductName" "Barco Automation pilot"
 VIAddVersionKey "FileDescription" "Offline Windows cinema API installer"
 VIAddVersionKey "ProductVersion" "${VERSION}"
-VIAddVersionKey "FileVersion" "0.1.0.0"
+VIAddVersionKey "FileVersion" "${NUMERIC_VERSION}"
 VIAddVersionKey "LegalCopyright" "Private pilot build"
 RequestExecutionLevel admin
 SetCompressor /SOLID lzma
@@ -20,7 +20,7 @@ ShowInstDetails show
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
-!define MUI_FINISHPAGE_TEXT "Installation finished. The guardian runs in the logged-in cinema user session.$\r$\nUse Start Menu > Barco Automation > Connection details to copy tokens privately.$\r$\nDo not send tokens in chat. Pilot: do not press projector controls."
+!define MUI_FINISHPAGE_TEXT "Installation finished. The guardian runs in the logged-in cinema user session.$\r$\nUse Start Menu > Barco Automation > Connection details to enter a pairing code from the Mac admin.$\r$\nNo manual token transfer is required. Pilot: do not press projector controls."
 !insertmacro MUI_PAGE_FINISH
 !insertmacro MUI_LANGUAGE "English"
 Function .onInit
