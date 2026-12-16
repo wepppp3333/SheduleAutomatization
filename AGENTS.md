@@ -102,3 +102,16 @@ root `.command` launcher. Import worker launchers are LIVE; consult `docs/IMPORT
 - [MAX observer setup and limitations](docs/MAX_OBSERVER.md)
 
 Update this map whenever project structure or commands change.
+
+# Mac Services
+
+- `barco/services/macos.py` installs current-user launchd bot/observer agents;
+  `scripts/macos/run_bot_service.sh` loads `.env`, `run_max_service.sh` restores MAX.
+- Install explicitly with `.venv/bin/python -m barco.services.macos --install`.
+  Stop existing terminal processes first; preserve all runtime journals and sessions.
+- Observer `--service --allow-account-access` requires local
+  `background_account_access: true`; no TTY needed only with that consent.
+  Service mode never QR-authorizes. Transport loss and recoverable SDK ApiError
+  retry with bounded backoff; known auth/access-denied errors fail closed.
+- Private service logs: `automation_artifacts/services/`. launchd restarts on exit,
+  after sign-in only. Do not test by triggering hardware or pressing confirmations.

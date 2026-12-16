@@ -376,3 +376,9 @@ State `5` never authorizes guarded timer resume; other unknown values still fail
 closed. Tests use synthetic states only; no hardware commands were used to
 reproduce the transition. A failed operation may have already disabled Scheduler;
 check actual equipment and queue state before requesting another operation.
+
+### Mac background bot and MAX observer
+
+For current-user launchd installation, logs, status and stop commands see
+[MAX persistent services](MAX_OBSERVER.md#persistent-mac-services). No Windows
+cinema update is needed for this Mac-only service change. Keep the Mac awake.

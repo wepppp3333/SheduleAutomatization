@@ -327,3 +327,61 @@ LOGIN до проверки схемы SDK. В режиме наблюдения
 
 Тесты используют временную SQLite, искусственные сообщения и подставные клиенты.
 Не входят в MAX, не отправляют реальные уведомления и не управляют проектором.
+
+## Persistent Mac services
+
+Install only with explicit permission for background account access:
+
+```bash
+.venv/bin/python -m barco.services.macos --install
+```
+
+Stop existing terminal bot/observer processes before installing to avoid duplicate
+Telegram polling. The installer backs up the active observer config, adds only
+`background_account_access: true`, and installs current-user LaunchAgents
+`local.barco.telegram` and `local.barco.max-observer`. No credentials go into the
+plists. Existing session, SQLite state, routing and live-cinema policy are retained.
+Service mode is restore-only: it cannot authorize by QR or list other chats.
+MAX transport errors and SDK `ApiError` responses retry after 5, 10, 20, 40,
+80 and at most 120 seconds. Recognized revoked/expired token, unauthorized and
+access-denied codes fail closed instead; they never trigger QR or session reset.
+Schema/programming errors also exit. launchd restarts exits, throttled to 60 seconds,
+only when its services are enabled and macOS permissions have been granted.
+Raw API payloads/messages are not logged during recovery. The existing session
+lock, SQLite deduplication, source freshness and manual-confirmation guards remain.
+A failed session restore still requires manual diagnosis; no automatic relogin.
+
+Services start after user sign-in, not before sign-in, and require an awake Mac.
+Closing Terminal/Codex does not stop launchd services. Desktop folder access may
+require macOS Privacy approval. Do not move the checkout without reinstalling.
+Logs (private, ignored) are `automation_artifacts/services/bot.log` and
+`automation_artifacts/services/observer.log`. Manual confirmations and expiration
+remain unchanged; reconnection never sends a hardware command.
+
+```bash
+launchctl print gui/$(id -u)/local.barco.telegram
+launchctl print gui/$(id -u)/local.barco.max-observer
+```
+
+To stop and prevent restart/sign-in launch (repeat for each label):
+
+```bash
+launchctl bootout gui/$(id -u)/local.barco.max-observer
+launchctl disable gui/$(id -u)/local.barco.max-observer
+launchctl bootout gui/$(id -u)/local.barco.telegram
+launchctl disable gui/$(id -u)/local.barco.telegram
+```
+
+Reinstall to enable again. To revoke unattended MAX access completely, also set
+`background_account_access` to false in the active local observer config.
+
+If launchd logs `Operation not permitted` for the checkout on Desktop, installation
+is NOT a successful start. Stop/disable the agents using the commands above and
+keep the ordinary launcher running until the user resolves macOS Privacy access.
+The current plists execute `/bin/bash`; a user can explicitly authorize that binary
+in System Settings > Privacy & Security > Full Disk Access, using Cmd+Shift+G to
+select `/bin/bash`. This is a broad permission for bash scripts, not just this
+project; never grant it programmatically. If that scope is unacceptable, agree on
+a different deployment location and migrate explicitly rather than bypassing TCC.
+After permission is granted, stop terminal copies and rerun the installer, then
+verify BOTH fresh log activity and launchctl running state (not plist presence).

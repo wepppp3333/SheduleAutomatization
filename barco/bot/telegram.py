@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 import json
 import logging
 import os
+import sys
 from pathlib import Path
 
 import httpx
@@ -406,7 +407,7 @@ async def stop_mail_polling(application):
                 await task
 
 
-def main():
+def run_bot():
     if not BOT_TOKEN:
         raise RuntimeError("TELEGRAM_BOT_TOKEN is not configured")
     if not ALLOWED_USER_IDS:
@@ -421,6 +422,21 @@ def main():
     application.add_handler(CommandHandler("availability", availability))
     application.add_handler(CallbackQueryHandler(button))
     application.run_polling(allowed_updates=Update.ALL_TYPES)
+
+
+def main():
+    if sys.platform != 'darwin':
+        return run_bot()
+    import fcntl
+    directory = PROJECT_ROOT / 'automation_artifacts' / 'services'
+    directory.mkdir(parents=True, exist_ok=True)
+    with (directory / 'telegram.lock').open('a+b') as handle:
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            logger.warning('Telegram bot is already running; duplicate refused')
+            return
+        return run_bot()
 
 
 if __name__ == "__main__":

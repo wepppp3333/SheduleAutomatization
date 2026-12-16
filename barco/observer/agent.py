@@ -200,7 +200,45 @@ async def observe(config, once=False, list_chats=False, authorize=False):
         if stats is not None:
             print(f'MAX adapter v{ADAPTER_VERSION}: responses={stats["responses"]}, '
                   f'unsupported_keyboards={stats["keyboards"]}', flush=True)
-        await client.close()
+        await asyncio.wait_for(client.close(), timeout=10)
+
+
+def api_error_type():
+    # Optional SDK: offline tests and the Telegram environment need not install it.
+    try:
+        from pymax.exceptions import ApiError
+    except ImportError:
+        return ()
+    return ApiError
+
+
+def recoverable_error(error):
+    if isinstance(error, (ConnectionError, TimeoutError, OSError, EOFError)):
+        return True
+    if not isinstance(error, api_error_type()):
+        return False
+    # SDK explicitly identifies revoked tokens by these codes. Never reset a
+    # session or retry authorization failures as if they were transport errors.
+    fatal = {'FAIL_LOGIN_TOKEN', 'FAIL_LOGOUT_ALL', 'INVALID_TOKEN', 'TOKEN_EXPIRED',
+             'SESSION_REVOKED', 'SESSION_EXPIRED', 'UNAUTHORIZED', 'AUTH_REQUIRED',
+             'AUTH_FAILED', 'ACCESS_DENIED', 'FORBIDDEN'}
+    codes = (getattr(error, 'error', None), getattr(error, 'message', None))
+    return not any(isinstance(code, str) and code.upper() in fatal for code in codes)
+
+
+async def observe_resilient(config, **kwargs):
+    """Restore the same session after transport loss; never authorize or resend actions."""
+    delay = 5
+    while True:
+        try:
+            return await observe(config, **kwargs)
+        except Exception as error:
+            if not recoverable_error(error):
+                raise
+            print(f'MAX connection interrupted ({type(error).__name__}); '
+                  f'restore-only retry in {delay}s. No control requests.', flush=True)
+            await asyncio.sleep(delay)
+            delay = min(delay * 2, 120)
 
 
 def main():
@@ -211,6 +249,8 @@ def main():
     parser.add_argument('--profile', choices=sorted(PROFILES), default='lukoyanov',
                         help='Rules profile for offline --preview only')
     parser.add_argument('--allow-account-access', action='store_true')
+    parser.add_argument('--service', action='store_true',
+                        help='Background restore-only mode; requires installed local consent')
     parser.add_argument('--list-chats', action='store_true')
     parser.add_argument('--once', action='store_true')
     parser.add_argument('--authorize', action='store_true',
@@ -231,20 +271,27 @@ def main():
             raise ValueError('Configure allowed chats first')
         if sys.platform != 'darwin':
             raise ValueError('This Hub session adapter currently supports macOS only')
-        if not args.allow_account_access or not sys.stdin.isatty() or not sys.stdout.isatty():
+        service = args.service
+        if service and (config.get('background_account_access') is not True
+                        or args.authorize or args.list_chats or args.once):
+            raise PermissionError('Service requires explicit background consent; observation only')
+        if not args.allow_account_access or (not service and
+                                             (not sys.stdin.isatty() or not sys.stdout.isatty())):
             raise PermissionError('Interactive terminal and --allow-account-access required')
         print(f'MAX observer adapter v{ADAPTER_VERSION}. Unofficial MAX client. '
               'Reads selected chats; Telegram notices contain message text.')
         if args.authorize:
             print('Будет создана НОВАЯ QR-сессия. Сессия Hub не удаляется. '
                   'После успешного входа и списка чатов путь в конфиге переключится на новую сессию.')
-        if input('Для чтения аккаунта введите ПОДКЛЮЧИТЬ: ') != 'ПОДКЛЮЧИТЬ':
+        if not service and input('Для чтения аккаунта введите ПОДКЛЮЧИТЬ: ') != 'ПОДКЛЮЧИТЬ':
             return 1
         os.umask(0o077)
         if args.authorize:
             config['session_dir'] = new_session_directory()
         with session_lock(config['session_dir']):
-            asyncio.run(observe(config, args.once, args.list_chats or args.authorize, args.authorize))
+            runner = observe if args.once or args.list_chats or args.authorize else observe_resilient
+            asyncio.run(runner(config, once=args.once, list_chats=args.list_chats or args.authorize,
+                               authorize=args.authorize))
         if args.authorize:
             save_session_config(args.config, config['session_dir'])
             print('Новая сессия сохранена и выбрана в конфиге; резервная копия конфига создана. '
