@@ -66,7 +66,8 @@ class PlayerTests(unittest.TestCase):
                                    ('changeMode', (1,))])
 
     def test_state_5_does_not_allow_guarded_timer_resume(self):
-        with patch.object(player, 'prepare_control', return_value=dict(SAFE, playerState=5)), \
+        with patch.object(player, 'main_status', return_value=dict(SAFE, playerState=5)), \
+             patch.object(player, 'prepare_control', return_value=dict(SAFE, playerState=5)), \
              patch.object(player, 'enable_scheduler') as enable:
             with self.assertRaises(RuntimeError):
                 player.resume_scheduler('driver')
@@ -114,11 +115,28 @@ class PlayerTests(unittest.TestCase):
                          [('setDowser', True), ('setLamp', False)])
 
     def test_resume_rejected_after_manual_restart(self):
-        with patch.object(player, 'prepare_control', return_value=dict(SAFE, lampOn=True)), \
+        with patch.object(player, 'main_status', return_value=dict(SAFE, lampOn=True)), \
+             patch.object(player, 'prepare_control', return_value=dict(SAFE, lampOn=True)), \
              patch.object(player, 'enable_scheduler') as enable:
             with self.assertRaises(RuntimeError):
                 player.resume_scheduler('driver')
             enable.assert_not_called()
+
+    def test_timer_resume_already_enabled_never_unlocks_or_sends_commands(self):
+        state=dict(SAFE,playerMode=1,playerState=1,dowserClosed=False)
+        with patch.object(player,'main_status',return_value=state), \
+             patch.object(player,'prepare_control') as prepare, \
+             patch.object(player,'send_sms_command') as send:
+            self.assertEqual(player.resume_scheduler('driver'),state)
+            prepare.assert_not_called();send.assert_not_called()
+
+    def test_timer_resume_rechecks_mode_after_preparation(self):
+        state=dict(SAFE,playerMode=1,lampOn=True,dowserClosed=False)
+        with patch.object(player,'main_status',return_value=SAFE), \
+             patch.object(player,'prepare_control',return_value=state), \
+             patch.object(player,'send_sms_command') as send:
+            self.assertEqual(player.resume_scheduler('driver'),state)
+            send.assert_not_called()
 
     def test_stop_sequence_and_confirmation(self):
         state = dict(playerMode=1, playerState=1, lampOn=True, dowserClosed=False)

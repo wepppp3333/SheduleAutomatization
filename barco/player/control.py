@@ -295,7 +295,14 @@ def lamp_and_dowser_off(driver):
 
 
 def resume_scheduler(driver):
+    status = main_status(driver)
+    if status['playerMode'] == PLAYER_MODE_SCHEDULER:
+        print('Очередь уже включена, повторное действие не требуется.')
+        return status
     status = prepare_control(driver)
+    if status['playerMode'] == PLAYER_MODE_SCHEDULER:
+        print('Очередь уже включена, повторное действие не требуется.')
+        return status
     # Do not resume after an operator has restarted playback or equipment.
     if (status["lampOn"] or not status["dowserClosed"]
             or status["playerState"] not in (PLAYER_STATE_CLEARED, PLAYER_STATE_STOPPED)):
