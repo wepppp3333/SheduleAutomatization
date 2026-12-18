@@ -294,8 +294,45 @@ def lamp_and_dowser_off(driver):
     print(f"Операция завершена успешно. Итоговое состояние: {status}")
 
 
+def fresh_main_status(driver, timeout=60):
+    """Require a successful model read, not the model's constructor defaults."""
+    wait_for_model(driver)
+    driver.set_script_timeout(timeout + 5)
+    result = driver.execute_async_script("""
+const seconds = arguments[0];
+const done = arguments[arguments.length - 1];
+const model = window.g_MainStatusModel;
+let finished = false;
+let timer;
+function finish(ok) {
+    if (finished) return;
+    finished = true;
+    clearTimeout(timer);
+    if (model && model.off) model.off('sync', synced);
+    done(ok);
+}
+function synced() { finish(true); }
+timer = setTimeout(() => finish(false), seconds * 1000);
+if (!model || typeof model.on !== 'function') { finish(false); return; }
+model.on('sync', synced);
+// Backbone fetch is read-only. Never invoke SMS control methods to refresh state.
+try {
+    const raw = typeof model.url === 'function' ? model.url() : model.url;
+    if (raw && typeof model.fetch === 'function') {
+        const url = new URL(raw, window.location.href);
+        if (url.origin === window.location.origin) {
+            model.fetch({type: 'GET', success: () => finish(true), error: () => finish(false)});
+        }
+    }
+} catch (_) { finish(false); }
+""", timeout)
+    if result is not True:
+        raise RuntimeError('Свежий ответ Barco не подтверждён; очередь не изменялась. Начальные значения модели не используются.')
+    return main_status(driver)
+
+
 def resume_scheduler(driver):
-    status = main_status(driver)
+    status = fresh_main_status(driver)
     if status['playerMode'] == PLAYER_MODE_SCHEDULER:
         print('Очередь уже включена, повторное действие не требуется.')
         return status
