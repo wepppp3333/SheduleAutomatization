@@ -397,8 +397,15 @@ def stop_and_disable_schedule(driver):
 
 
 def enable_schedule_only(driver):
-    status = prepare_control(driver)
-    status = enable_scheduler(driver, status)
+    status = fresh_main_status(driver)
+    if status['playerMode'] != PLAYER_MODE_SCHEDULER:
+        send_sms_command(driver, 'changeMode', PLAYER_MODE_SCHEDULER)
+        wait_for_status(
+            driver,
+            lambda value: value['playerMode'] == PLAYER_MODE_SCHEDULER,
+            'Scheduler включен',
+        )
+        status = fresh_main_status(driver)
     if status['playerMode'] != PLAYER_MODE_SCHEDULER:
         raise RuntimeError('Scheduler enable was not confirmed')
     print('Scheduler включён; команды Stop, лампы и заслонки не отправлялись.')

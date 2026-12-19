@@ -16,6 +16,40 @@ SAFE = dict(playerMode=0, playerState=4, lampOn=False, dowserClosed=True)
 
 
 class PlayerTests(unittest.TestCase):
+    def test_queue_only_enable_ignores_initial_page_defaults(self):
+        enabled = dict(SAFE, playerMode=1)
+        with patch.object(player, 'fresh_main_status', side_effect=[SAFE, enabled]) as fresh, \
+             patch.object(player, 'main_status', return_value=enabled) as cached, \
+             patch.object(player, 'send_sms_command') as send, \
+             patch.object(player, 'wait_for_status', return_value=enabled):
+            player.enable_schedule_only('driver')
+        self.assertEqual(fresh.call_count, 2)
+        cached.assert_not_called()
+        send.assert_called_once_with('driver', 'changeMode', 1)
+
+    def test_queue_only_enable_is_noop_when_fresh_state_is_enabled(self):
+        with patch.object(player, 'fresh_main_status', return_value=dict(SAFE, playerMode=1)), \
+             patch.object(player, 'send_sms_command') as send:
+            player.enable_schedule_only('driver')
+        send.assert_not_called()
+
+    def test_queue_only_enable_fails_closed_without_fresh_state(self):
+        with patch.object(player, 'fresh_main_status', side_effect=RuntimeError('No fresh state')), \
+             patch.object(player, 'send_sms_command') as send:
+            with self.assertRaises(RuntimeError):
+                player.enable_schedule_only('driver')
+        send.assert_not_called()
+
+    def test_queue_only_enable_requires_fresh_final_confirmation(self):
+        for final in (SAFE, RuntimeError('No fresh state')):
+            with self.subTest(final=final), \
+                 patch.object(player, 'fresh_main_status', side_effect=[SAFE, final]), \
+                 patch.object(player, 'send_sms_command') as send, \
+                 patch.object(player, 'wait_for_status', return_value=dict(SAFE, playerMode=1)):
+                with self.assertRaises(RuntimeError):
+                    player.enable_schedule_only('driver')
+                send.assert_called_once_with('driver', 'changeMode', 1)
+
     def test_fresh_read_rejects_defaults_without_server_confirmation(self):
         driver=Mock();driver.execute_async_script.return_value=False
         with patch.object(player,'wait_for_model'), patch.object(player,'main_status') as read:
