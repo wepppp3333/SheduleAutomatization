@@ -308,14 +308,12 @@ class EnableQueueTests(unittest.TestCase):
 
     def test_queue_enable_does_not_touch_playback_lamp_or_dowser(self):
         active = dict(playerMode=1, playerState=1, lampOn=True, dowserClosed=False)
-        with patch.object(control, 'prepare_control', return_value=active), \
-             patch.object(control, 'main_status', return_value=active), \
+        with patch.object(control, 'fresh_main_status', return_value=active), \
              patch.object(control, 'send_sms_command') as send:
             control.enable_schedule_only('fake')
             send.assert_not_called()
         off = dict(active, playerMode=0)
-        with patch.object(control, 'prepare_control', return_value=off), \
-             patch.object(control, 'main_status', return_value=off), \
+        with patch.object(control, 'fresh_main_status', side_effect=[off, active]), \
              patch.object(control, 'wait_for_status', return_value=active), \
              patch.object(control, 'send_sms_command') as send:
             control.enable_schedule_only('fake')
