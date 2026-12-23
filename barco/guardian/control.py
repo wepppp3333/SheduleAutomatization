@@ -1,6 +1,7 @@
 """Mac-side confirmed, one-shot guardian requests shared by admin and Telegram."""
 import json
 import os
+import re
 from pathlib import Path
 import sqlite3
 import time
@@ -53,8 +54,14 @@ async def remote_status(root, cinema):
     # Explicit safe fields only: no forwarding of arbitrary remote payloads.
     if type(value.get('artifacts_writable')) is not bool:
         value['artifacts_writable'] = None
+    candidate = value.get('update_candidate')
+    if not (isinstance(candidate, dict) and set(candidate) == {'current','release','manifest_sha256'}
+            and all(isinstance(candidate[k], str) and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]{0,99}', candidate[k])
+                    for k in ('current','release'))
+            and isinstance(candidate['manifest_sha256'], str) and re.fullmatch(r'[0-9a-f]{64}', candidate['manifest_sha256'])):
+        value['update_candidate'] = None
     return {k: value.get(k) for k in ('protocol','instance','api_reachable','api_status','api_pid',
-                                      'managed','needs_review','blocked_reason','checked_at','artifacts_writable')}
+                                      'managed','needs_review','blocked_reason','checked_at','artifacts_writable','update_candidate')}
 
 
 def database(root):
@@ -69,10 +76,12 @@ def database(root):
 
 
 async def propose(root, cinema, action, recipient, source):
-    if action not in ('start', 'restart'):
+    if action not in ('start', 'restart', 'update') or (action == 'update' and (cinema != 'kozulka' or source != 'admin')):
         raise ValueError('Неизвестная команда восстановления.')
     status = await remote_status(root, cinema)
-    if action == 'restart' and (not status['managed'] or not status['api_reachable']
+    if action == 'update' and not status.get('update_candidate'):
+        raise ValueError('Нет подготовленного пакета обновления Козульки.')
+    if action in ('restart', 'update') and (not status['managed'] or not status['api_reachable']
             or status['api_status'] not in ('idle','success','failed','cancelled') or status['needs_review']):
         raise ValueError('Перезапуск запрещён: API занят, не подтверждён или запущен не этим агентом.')
     identifier = uuid4().hex
@@ -83,12 +92,16 @@ async def propose(root, cinema, action, recipient, source):
         db.commit()
     finally:
         db.close()
+    if action == 'update':
+        package = status['update_candidate']
+        return {'id': identifier, 'cinema': cinema, 'action': action, 'expires_in': 120,
+                'description': f"Обновление {package['current']} → {package['release']}. SHA-256 манифеста: {package['manifest_sha256']}."}
     return {'id': identifier, 'cinema': cinema, 'action': action, 'expires_in': 120,
             'description': 'Запустить API, только если он не работает.' if action == 'start' else
             'Перезапустить только свободный API. Выполняющиеся задания и таймеры блокируют перезапуск.'}
 
 
-async def confirm(root, identifier, recipient, source):
+async def confirm(root, identifier, recipient, source, confirmation=None):
     db = database(root)
     try:
         db.execute('BEGIN IMMEDIATE')
@@ -96,6 +109,10 @@ async def confirm(root, identifier, recipient, source):
         if (not row or row['recipient'] != recipient or row['source'] != source or row['status'] != 'pending'
                 or row['expires'] < time.time()):
             raise ValueError('Подтверждение недоступно, устарело или уже использовано.')
+        if source == 'admin':
+            required = 'ОБНОВИТЬ API' if row['action'] == 'update' else 'ВОССТАНОВИТЬ API'
+            if confirmation != required:
+                raise ValueError('Неверная фраза подтверждения.')
         # Validate config before durable claim, then never retry the outbound POST.
         base, token = connection(root, row['cinema'])
         db.execute("UPDATE proposals SET status='submitting' WHERE id=?", (identifier,))
@@ -103,12 +120,16 @@ async def confirm(root, identifier, recipient, source):
         expected = json.loads(row['expected'])
         payload = {'request_id': str(UUID(identifier)), 'action': row['action'],
                    'expected_instance': expected['instance'], 'expected_pid': expected['api_pid']}
+        if row['action'] == 'update':
+            package = expected['update_candidate']
+            payload.update(expected_release=package['release'], expected_current=package['current'],
+                           expected_manifest=package['manifest_sha256'])
         try:
-            async with httpx.AsyncClient(timeout=25, trust_env=False, follow_redirects=False) as client:
+            async with httpx.AsyncClient(timeout=100 if row['action'] == 'update' else 25, trust_env=False, follow_redirects=False) as client:
                 response = await client.post(base + '/command', headers={'X-Guardian-Key': token}, json=payload)
                 response.raise_for_status()
                 value = response.json()
-                if value.get('status') not in ('starting','already_running','refused','unknown'):
+                if value.get('status') not in ('starting','already_running','refused','unknown','updated','rolled_back'):
                     raise ValueError('Unexpected guardian response')
                 result = {k: value.get(k) for k in ('status','reason','retry_forbidden','commands_replayed')}
         except Exception:

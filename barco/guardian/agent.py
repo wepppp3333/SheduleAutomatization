@@ -22,6 +22,7 @@ from typing import Literal
 import httpx
 
 from barco.paths import PROJECT_ROOT, config_path
+from barco.guardian import update
 
 logger = logging.getLogger('barco-guardian')
 
@@ -53,7 +54,10 @@ def load_config(path):
 class Command(BaseModel):
     model_config = ConfigDict(extra='forbid', strict=True)
     request_id: str
-    action: Literal['start', 'restart']
+    action: Literal['start', 'restart', 'update']
+    expected_release: str | None = None
+    expected_current: str | None = None
+    expected_manifest: str | None = None
     expected_instance: str
     expected_pid: int | None
 
@@ -115,6 +119,7 @@ class Guardian:
         with self.lock:
             return dict(self.snapshot, protocol=1, instance=self.instance,
                         pairing_protocol=1, artifacts_writable=writable,
+                        update_candidate=update.candidate(self.root, self.cfg),
                         managed=self.owned_alive(), api_pid=self.process.pid if self.owned_alive() else None)
 
     def pairing_offer(self, identifier, auth):
@@ -188,18 +193,31 @@ class Guardian:
         if not manual and last and time.time()-last < min(120, 30 * 2 ** max(0, count-1)):
             raise ValueError('restart_backoff')
 
-    def start_api(self, manual=False):
+    def start_api(self, manual=False, *, release=None, update_fenced=False, rollback=False):
         if self.owned_alive() or not self.port_free():
             raise ValueError('api_running_or_port_occupied')
-        self.check_budget(manual)
+        if not rollback:
+            self.check_budget(manual)
         self.event('start_intent', 'manual' if manual else 'automatic')
         env = dict(os.environ, BARCO_API_TOKEN=self.api_token, BARCO_GUARDIAN_TOKEN=self.token,
                    BARCO_MANAGED_API='1')
+        executable, cwd = sys.executable, self.root
+        if os.getenv('BARCO_PACKAGED') == '1':
+            if release is None:
+                release = json.loads((self.root / 'current.json').read_text(encoding='utf-8-sig'))['release_id']
+            import re
+            if not isinstance(release, str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]{0,99}', release):
+                raise ValueError('invalid_release_pointer')
+            cwd = self.root / 'releases' / release
+            executable = str(cwd / 'runtime/python.exe')
+        env.pop('BARCO_UPDATE_FENCED', None)
+        if update_fenced:
+            env['BARCO_UPDATE_FENCED'] = '1'
         # Interactive logged-in Windows user, not SYSTEM/session 0. No shell or user command text.
         with (self.directory / 'api.log').open('ab') as log:
             flags = ['-B'] if os.getenv('BARCO_PACKAGED') == '1' else []
-            self.process = subprocess.Popen([sys.executable, *flags, '-m', 'uvicorn', 'barco.api.server:app',
-                '--host', '0.0.0.0', '--port', '8080', '--no-access-log'], cwd=self.root, env=env,
+            self.process = subprocess.Popen([executable, *flags, '-m', 'uvicorn', 'barco.api.server:app',
+                '--host', '0.0.0.0', '--port', '8080', '--no-access-log'], cwd=cwd, env=env,
                 stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
         self.started = time.monotonic()
         self.failures = 0
@@ -256,6 +274,15 @@ class Guardian:
                 observed = self.probe()
                 if command.action == 'start':
                     result = {'status': 'already_running'} if observed['api_reachable'] else self.start_api(manual=True)
+                elif command.action == 'update':
+                    expected = current['update_candidate']
+                    if (not expected or command.expected_release != expected['release']
+                            or command.expected_current != expected['current']
+                            or command.expected_manifest != expected['manifest_sha256']
+                            or not observed['api_reachable']
+                            or observed['api_status'] not in ('idle','success','failed','cancelled')):
+                        raise ValueError('update_candidate_changed_or_api_busy')
+                    result = update.execute(self, expected)
                 else:
                     if not self.owned_alive():
                         raise ValueError('not_managed_process_restart_refused')

@@ -75,7 +75,7 @@ class AdminTests(unittest.TestCase):
             send.assert_not_called()
             response = self.client.post('/api/guardian/confirm', json=body, headers=self.headers)
             self.assertEqual(response.status_code, 200)
-            send.assert_awaited_once_with(self.root.resolve(), 'fixture', 0, 'admin')
+            send.assert_awaited_once_with(self.root.resolve(), 'fixture', 0, 'admin', confirmation='ВОССТАНОВИТЬ API')
 
     def test_pairing_requires_auth_csrf_confirmation_and_no_remote_controls(self):
         body={'cinema':'kozulka','confirmation':'СОПРЯЧЬ'}

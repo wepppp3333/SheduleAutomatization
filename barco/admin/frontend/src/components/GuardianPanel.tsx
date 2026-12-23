@@ -8,13 +8,14 @@ type AgentStatus = {
   api_reachable: boolean;
   api_status: string;
   managed: boolean;
+  update_candidate?: { current: string; release: string } | null;
   artifacts_writable?: boolean | null;
   needs_review: boolean;
   blocked_reason: string | null;
 };
 type Proposal = {
   id: string;
-  action: "start" | "restart";
+  action: "start" | "restart" | "update";
   description: string;
 };
 export function GuardianPanel({
@@ -42,7 +43,7 @@ export function GuardianPanel({
       setBusy(false);
     }
   }
-  async function prepare(action: "start" | "restart") {
+  async function prepare(action: "start" | "restart" | "update") {
     setBusy(true);
     setError("");
     try {
@@ -56,23 +57,29 @@ export function GuardianPanel({
       setBusy(false);
     }
   }
+  const confirmation =
+    proposal?.action === "update" ? "ОБНОВИТЬ API" : "ВОССТАНОВИТЬ API";
   async function confirm() {
-    if (!proposal || text !== "ВОССТАНОВИТЬ API") return;
+    if (!proposal || text !== confirmation) return;
     setBusy(true);
     setError("");
     try {
       const result = await api<{ status: string; reason?: string }>(
         "guardian/confirm",
-        { id: proposal.id, confirmation: "ВОССТАНОВИТЬ API" },
+        { id: proposal.id, confirmation },
       );
       setProposal(null);
       notify(
-        result.status === "starting"
-          ? "Запрос принят: API запускается. Проверьте статус агента через несколько секунд."
-          : result.status === "already_running"
-            ? "API уже работает. Повторный запуск не выполнен."
-            : `Восстановление не подтверждено (${result.status}). Автоповтора нет; проверьте статус агента.`,
-        ["starting", "already_running"].includes(result.status)
+        result.status === "updated"
+          ? "Версия обновлена, API отвечает."
+          : result.status === "rolled_back"
+            ? "Новый API не запустился. Предыдущая версия восстановлена."
+            : result.status === "starting"
+              ? "Запрос принят: API запускается. Проверьте статус агента через несколько секунд."
+              : result.status === "already_running"
+                ? "API уже работает. Повторный запуск не выполнен."
+                : `Восстановление не подтверждено (${result.status}). Автоповтора нет; проверьте статус агента.`,
+        ["starting", "already_running", "updated"].includes(result.status)
           ? "success"
           : "error",
       );
@@ -133,7 +140,8 @@ export function GuardianPanel({
                 </strong>
               )}
               <p>
-                Запись под учёткой Guardian: {status.artifacts_writable === true
+                Запись под учёткой Guardian:{" "}
+                {status.artifacts_writable === true
                   ? "доступна"
                   : status.artifacts_writable === false
                     ? "ошибка записи в automation_artifacts"
@@ -159,6 +167,16 @@ export function GuardianPanel({
               <RotateCw size={14} />
               Перезапустить API
             </Button>
+            {cinema.id === "kozulka" && (
+              <Button
+                disabled={
+                  !idle || busy || !status?.managed || !status.update_candidate
+                }
+                onClick={() => prepare("update")}
+              >
+                Обновить
+              </Button>
+            )}
           </div>
         </>
       )}
@@ -170,7 +188,11 @@ export function GuardianPanel({
       <Modal
         open={!!proposal}
         onOpenChange={(v) => !v && !busy && setProposal(null)}
-        title="Подтвердите восстановление API"
+        title={
+          proposal?.action === "update"
+            ? "Подтвердите обновление API"
+            : "Подтвердите восстановление API"
+        }
         description={`${cinema.label} · сервисные действия, не управление проектором`}
       >
         <div className="security-note">
@@ -181,7 +203,7 @@ export function GuardianPanel({
           </p>
         </div>
         <label className="confirmation-label">
-          Введите <strong>ВОССТАНОВИТЬ API</strong>
+          Введите <strong>{confirmation}</strong>
           <input
             autoComplete="off"
             value={text}
@@ -199,11 +221,13 @@ export function GuardianPanel({
           </Button>
           <Button
             variant="primary"
-            disabled={text !== "ВОССТАНОВИТЬ API"}
+            disabled={text !== confirmation}
             loading={busy}
             onClick={confirm}
           >
-            Подтвердить восстановление
+            {proposal?.action === "update"
+              ? "Подтвердить обновление"
+              : "Подтвердить восстановление"}
           </Button>
         </div>
       </Modal>

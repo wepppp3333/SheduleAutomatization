@@ -19,6 +19,8 @@ cinema APIs over Tailscale. Never run real hardware/import operations as tests.
 - `barco/guardian/` -> independent Windows API supervisor and fixed, one-shot,
   human-confirmed Mac recovery requests; no hardware commands. Pilot setup:
   `scripts/windows/install_guardian.ps1`; see `docs/GUARDIAN.md`.
+- `barco/guardian/update.py` -> opt-in Kozulka pilot for pre-staged approved
+  packages; API drain, fenced startup and rollback. Never exercise live in tests.
 - `barco/api/recovery.py` -> managed API crash barrier; never delete active markers
   or automatically replay interrupted jobs. Operator review required.
 - `scripts/windows/configure_projector_proxy.ps1` -> explicit admin-confirmed,

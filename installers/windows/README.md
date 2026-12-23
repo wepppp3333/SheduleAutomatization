@@ -9,7 +9,7 @@ on the approved Kozulka pilot PC. Check the SHA-256 against the adjacent file.
 Do not disable security protection globally. If Windows blocks it, report the
 exact message before proceeding.
 
-Build: `0.1.2-pilot.1-a7e29fcdb9ed`.
+Build: `0.1.3-pilot.1-71f3a3d05333`.
 
 From an existing Windows checkout, execute in this order:
 
@@ -41,3 +41,19 @@ write check. For an update, use the same Windows account and the exact existing
 installation folder. Wait for active operations and timers to finish first.
 Do not uninstall the previous release or delete runtime data. Pair with the Mac
 only if the cinema is not already registered there.
+
+Version 0.1.3-pilot.1 bootstraps the Guardian update pilot. Its optional
+candidate is 0.1.3-pilot.2 (same code; a distinct release identifier to test
+the update path). On the existing Kozulka installation, stage the candidate
+before running the new EXE so that the restarted Guardian loads the pilot flag.
+Use the archive SHA-256 from this release as the explicit `-Sha256` argument:
+
+```powershell
+$sha = ((Get-Content .\installers\windows\BarcoAutomationUpdate-Kozulka-Pilot.zip.sha256 -Raw).Trim() -split '\s+')[0]
+powershell -NoProfile -ExecutionPolicy Bypass -File .\installers\windows\Prepare-KozulkaUpdate.ps1 -Archive .\installers\windows\BarcoAutomationUpdate-Kozulka-Pilot.zip -Sha256 $sha
+```
+
+If the existing installation is not in the default folder, pass its exact
+path with `-InstallRoot`. Preparation does not activate the candidate, restart
+a service, or send a projector command. If only checking readiness, do not
+confirm the update in the Mac panel.

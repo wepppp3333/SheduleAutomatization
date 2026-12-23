@@ -23,6 +23,18 @@ def sha(path):
     with path.open('rb') as stream: return hashlib.file_digest(stream,'sha256').hexdigest()
 
 
+def write_update_archive(payload, output, release):
+    archive = output / f'BarcoAutomationUpdate-{release}-x64.zip'
+    # Archive only the verified build payload, never the workstation data root.
+    with zipfile.ZipFile(archive, 'w', compression=zipfile.ZIP_DEFLATED) as bundle:
+        for path in sorted(payload.rglob('*')):
+            if path.is_file():
+                bundle.write(path, path.relative_to(payload).as_posix())
+    checksum = sha(archive)
+    archive.with_suffix('.zip.sha256').write_text(checksum + '  ' + archive.name + '\n', encoding='ascii')
+    return {'archive': str(archive), 'sha256': checksum, 'release_id': release}
+
+
 def extract(archive,destination,wheel=False):
     with zipfile.ZipFile(archive) as zip_file:
         for item in zip_file.infolist():
@@ -71,6 +83,7 @@ def verify_windows_dependencies(wheels):
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--version',default='0.1.1-pilot.1')
+    parser.add_argument('--update-only', action='store_true', help='Build a versioned payload ZIP without NSIS')
     args=parser.parse_args()
     if not re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9._-]{0,59}',args.version):
         raise ValueError('Unsafe version label')
@@ -111,6 +124,9 @@ def main():
     release=args.version+'-'+content
     (payload/'manifest.json').write_text(json.dumps({'schema':1,'version':args.version,'release_id':release,'files':files},indent=2))
     output=ROOT/'dist';output.mkdir(exist_ok=True)
+    if args.update_only:
+        print(json.dumps(write_update_archive(payload, output, release), indent=2))
+        return
     installer=output/f'BarcoAutomationSetup-{release}-x64.exe'
     match=re.match(r'(\d+)\.(\d+)\.(\d+)',args.version)
     numeric='.'.join(match.groups())+'.0' if match else '0.0.0.0'

@@ -60,13 +60,13 @@ class ApplyChange(BaseModel):
 
 class GuardianAction(BaseModel):
     model_config = ConfigDict(extra='forbid', strict=True)
-    action: Literal['start', 'restart']
+    action: Literal['start', 'restart', 'update']
 
 
 class GuardianConfirmation(BaseModel):
     model_config = ConfigDict(extra='forbid', strict=True)
     id: str
-    confirmation: Literal['ВОССТАНОВИТЬ API']
+    confirmation: Literal['ВОССТАНОВИТЬ API', 'ОБНОВИТЬ API']
 
 
 class PairingRequest(BaseModel):
@@ -297,7 +297,7 @@ def create_app(root=PROJECT_ROOT, token=None):
     @app.post('/api/guardian/confirm')
     async def guardian_confirm(body: GuardianConfirmation):
         try:
-            result = await guardian_control.confirm(root, body.id, 0, 'admin')
+            result = await guardian_control.confirm(root, body.id, 0, 'admin', confirmation=body.confirmation)
         except ValueError as error:
             raise HTTPException(409, str(error))
         data.audit(root, 'guardian_command', result)

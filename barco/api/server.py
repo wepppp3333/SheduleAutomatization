@@ -47,7 +47,7 @@ STATUS_PATH = BASE_DIR / "automation_artifacts" / "player_status.json"
 timer_state = {"status": "idle", "resume_at": None}
 logger = logging.getLogger("barco-api")
 recovery = RecoveryJournal(BASE_DIR / 'automation_artifacts' / 'api_recovery.json')
-maintenance_until = 0.0
+maintenance_until = float('inf') if os.getenv('BARCO_UPDATE_FENCED') == '1' else 0.0
 
 
 def action_journal():
