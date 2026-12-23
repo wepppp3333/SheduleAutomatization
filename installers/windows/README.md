@@ -9,12 +9,12 @@ on the approved Kozulka pilot PC. Check the SHA-256 against the adjacent file.
 Do not disable security protection globally. If Windows blocks it, report the
 exact message before proceeding.
 
-Build: `0.1.1-pilot.1-9c3d807b2bfe`.
+Build: `0.1.2-pilot.1-a7e29fcdb9ed`.
 
 From an existing Windows checkout, execute in this order:
 
 ```powershell
-git pull
+git pull --ff-only
 Get-FileHash .\installers\windows\BarcoAutomationSetup-Kozulka-Pilot.exe -Algorithm SHA256
 Start-Process .\installers\windows\BarcoAutomationSetup-Kozulka-Pilot.exe
 ```
@@ -35,3 +35,9 @@ See [the full guide](../../docs/WINDOWS_INSTALLER.md). This binary is stored in
 Git only to simplify the first pilot. Future releases should use release assets.
 
 Version 0.1.1 adds one-time pairing: update the existing installation, then Mac admin → Kozulka → «Подключить по коду». Paste that code in Windows «Подключение и статус → Сопряжение с Mac». See [pairing safeguards](../../docs/PAIRING.md). No projector commands are sent.
+
+Version 0.1.2 updates the Windows API action journal and exposes the Guardian
+write check. For an update, use the same Windows account and the exact existing
+installation folder. Wait for active operations and timers to finish first.
+Do not uninstall the previous release or delete runtime data. Pair with the Mac
+only if the cinema is not already registered there.
