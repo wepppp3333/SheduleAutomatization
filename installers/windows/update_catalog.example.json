@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "releases": [
+    {
+      "release": "0.1.4-pilot.2-3c06fe695b19",
+      "commit": "e0fc23943bfe845d2cfc95c265aaef75bb659972",
+      "archive_sha256": "4dbe8a767ee9717e405ca17acb28fdf003fc49628cacfec98a539606fe4a8734",
+      "manifest_sha256": "0990de0562f9535f927e40d86e4ddd186de7f911893e5c3be671e2bf6f108a4e"
+    }
+  ]
+}

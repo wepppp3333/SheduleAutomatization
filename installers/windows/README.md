@@ -57,3 +57,11 @@ If the existing installation is not in the default folder, pass its exact
 path with `-InstallRoot`. Preparation does not activate the candidate, restart
 a service, or send a projector command. If only checking readiness, do not
 confirm the update in the Mac panel.
+
+For automatic download, do not stage the ZIP manually. Copy
+`update_catalog.example.json` into the existing installation's
+`config/update_catalog.json` (merge or back up an existing catalog first).
+Enable `kozulka_update_pilot` in the existing Guardian config before installing
+the new EXE over the same directory. The new Guardian reads the catalog at
+status/confirmation time. The example pins the exact artifact commit and both
+hashes. The ZIP is downloaded only after the operator confirms the update.
