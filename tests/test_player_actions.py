@@ -1,4 +1,5 @@
 import json
+import io
 from datetime import datetime, timedelta
 from pathlib import Path
 import tempfile
@@ -213,6 +214,9 @@ class TimerTests(unittest.TestCase):
         self.saved_state = dict(api.state)
         self.saved_timer = dict(api.timer_state)
         self.old_event = api.timer_cancel
+        journal_patch = patch.object(api, 'action_journal', return_value=Mock())
+        journal_patch.start()
+        self.addCleanup(journal_patch.stop)
         self.addCleanup(self.restore)
         api.state.update(job_id='job', action='stop-and-resume-later', status='running')
         api.timer_state.update(status='preparing', resume_at=None)
@@ -233,7 +237,7 @@ class TimerTests(unittest.TestCase):
         api.process = None
 
     def test_shutdown_failure_never_enables(self):
-        process = Mock()
+        process = Mock(stdout=io.StringIO())
         process.wait.return_value = 1
         with patch.object(api.subprocess, 'Popen', return_value=process) as popen:
             api.run_automation('job', ['stop'], api.timer_cancel)
@@ -242,11 +246,15 @@ class TimerTests(unittest.TestCase):
 
     def test_timer_enables_only_after_success_and_delay(self):
         process = Mock()
+        process.stdout = []
         process.wait.return_value = 0
         event = Mock()
         event.is_set.return_value = False
         event.wait.return_value = False
-        with patch.object(api.subprocess, 'Popen', return_value=process) as popen:
+        def spawn(*args, **kwargs):
+            process.stdout = io.StringIO()
+            return process
+        with patch.object(api.subprocess, 'Popen', side_effect=spawn) as popen:
             api.run_automation('job', ['stop'], event)
         event.wait.assert_called_once_with(900)
         self.assertEqual(popen.call_count, 2)
@@ -254,7 +262,7 @@ class TimerTests(unittest.TestCase):
         self.assertEqual(api.timer_state['status'], 'completed')
 
     def test_cancellation_prevents_resume(self):
-        process = Mock()
+        process = Mock(stdout=io.StringIO())
         process.wait.return_value = 0
         api.timer_cancel.set()
         with patch.object(api.subprocess, 'Popen', return_value=process) as popen:
@@ -273,7 +281,7 @@ class TimerTests(unittest.TestCase):
         self.assertEqual(api.state['action'], 'lamp-and-dowser-off')
 
     def test_old_cancelled_worker_cannot_overwrite_new_job(self):
-        process = Mock()
+        process = Mock(stdout=io.StringIO())
         process.wait.return_value = 0
         event = Mock()
         event.is_set.side_effect = [False, True]
@@ -288,7 +296,7 @@ class TimerTests(unittest.TestCase):
         self.assertEqual(api.state['status'], 'running')
 
     def test_overdue_timer_never_enables(self):
-        process = Mock()
+        process = Mock(stdout=io.StringIO())
         process.wait.return_value = 0
         event = Mock()
         event.is_set.return_value = False

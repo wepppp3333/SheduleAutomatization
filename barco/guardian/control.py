@@ -51,8 +51,10 @@ async def remote_status(root, cinema):
             or value.get('api_pid') is not None and type(value['api_pid']) is not int):
         raise ValueError('Агент не подтвердил поддерживаемый протокол.')
     # Explicit safe fields only: no forwarding of arbitrary remote payloads.
+    if type(value.get('artifacts_writable')) is not bool:
+        value['artifacts_writable'] = None
     return {k: value.get(k) for k in ('protocol','instance','api_reachable','api_status','api_pid',
-                                      'managed','needs_review','blocked_reason','checked_at')}
+                                      'managed','needs_review','blocked_reason','checked_at','artifacts_writable')}
 
 
 def database(root):

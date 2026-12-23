@@ -9,13 +9,16 @@ from pathlib import Path
 import plistlib
 import re
 import secrets
+import sqlite3
 import subprocess
 import time
 import webbrowser
 from urllib.parse import urlsplit
 
 import httpx
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request, Query
+from uuid import UUID
+from barco.admin import action_logs
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict
@@ -123,6 +126,28 @@ def create_app(root=PROJECT_ROOT, token=None):
     pairing_lock = asyncio.Lock()
     last_probe = 0.0
     static = Path(__file__).parent / 'static'
+    log_task = None
+
+    async def collect_action_logs():
+        while True:
+            await asyncio.sleep(30)
+            try:
+                await action_logs.sync_all(root, cinema_configs(root))
+            except (OSError, ValueError, sqlite3.Error):
+                # Keep the last replica available during a temporary collection failure.
+                pass
+
+    @app.on_event('startup')
+    async def start_log_collection():
+        nonlocal log_task
+        log_task = asyncio.create_task(collect_action_logs())
+
+    @app.on_event('shutdown')
+    async def stop_log_collection():
+        if log_task:
+            log_task.cancel()
+            await asyncio.gather(log_task, return_exceptions=True)
+
 
     @app.on_event('startup')
     def recover_pairing():
@@ -218,6 +243,16 @@ def create_app(root=PROJECT_ROOT, token=None):
     @app.get('/api/history')
     def history():
         return data.history(root)
+
+    @app.get('/api/action-journal')
+    def action_history():
+        return action_logs.jobs(root)
+
+    @app.get('/api/action-journal/{cinema}/{job_id}')
+    def action_output(cinema: str, job_id: UUID, after: int = Query(0, ge=0)):
+        if cinema not in cinema_configs(root):
+            raise HTTPException(404, 'Unknown cinema')
+        return action_logs.log_page(root, cinema, str(job_id), after)
 
     @app.post('/api/pairing')
     async def begin_pairing(body: PairingRequest):

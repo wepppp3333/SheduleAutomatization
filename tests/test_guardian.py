@@ -177,7 +177,8 @@ class RecoveryTests(unittest.TestCase):
         self.addCleanup(self.restore)
         api.state.update(status='idle',job_id=None);api.timer_state.update(status='idle');api.maintenance_until=0
         self.journal=RecoveryJournal(Path(self.temp.name)/'recovery.json')
-        for patcher in [patch.object(api,'recovery',self.journal),
+        for patcher in [patch.object(api,'action_journal',return_value=Mock()),
+                        patch.object(api,'recovery',self.journal),
                         patch.dict(os.environ,{'BARCO_MANAGED_API':'1','BARCO_GUARDIAN_TOKEN':GUARD_TOKEN})]:
             patcher.start();self.addCleanup(patcher.stop)
 
@@ -212,7 +213,7 @@ class RecoveryTests(unittest.TestCase):
     def test_unknown_worker_exit_preserves_active_marker(self):
         self.journal.begin('fixture-job', 'fixture')
         api.state.update(status='running', job_id='fixture-job', action='fixture')
-        proc = Mock()
+        proc = Mock(stdout=__import__("io").StringIO())
         proc.wait.side_effect = OSError('fixture wait failure')
         proc.poll.return_value = None
         old_process = api.process

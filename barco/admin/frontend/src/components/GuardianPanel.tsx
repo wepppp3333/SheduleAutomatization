@@ -8,6 +8,7 @@ type AgentStatus = {
   api_reachable: boolean;
   api_status: string;
   managed: boolean;
+  artifacts_writable?: boolean | null;
   needs_review: boolean;
   blocked_reason: string | null;
 };
@@ -131,6 +132,13 @@ export function GuardianPanel({
                   заблокированы.
                 </strong>
               )}
+              <p>
+                Запись под учёткой Guardian: {status.artifacts_writable === true
+                  ? "доступна"
+                  : status.artifacts_writable === false
+                    ? "ошибка записи в automation_artifacts"
+                    : "не проверена (обновите Guardian)"}
+              </p>
               {status.blocked_reason && <code>{status.blocked_reason}</code>}
             </div>
           )}

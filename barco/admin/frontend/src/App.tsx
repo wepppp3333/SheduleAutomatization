@@ -28,6 +28,7 @@ import { initialKey, makeClient } from "./lib";
 import { Button, Modal, Skeleton } from "./components/ui";
 import { Overview } from "./components/Overview";
 import { History } from "./components/History";
+import { ActionJournal } from "./components/ActionJournal";
 import { MaxSettings } from "./components/MaxSettings";
 
 const pages = {
@@ -476,7 +477,10 @@ export default function App() {
               }}
             />
           ) : page === "history" ? (
-            <History data={history} overview={data} query={query} />
+            <>
+              <ActionJournal client={api} overview={data} />
+              <History data={history} overview={data} query={query} />
+            </>
           ) : (
             <MaxSettings
               api={api}

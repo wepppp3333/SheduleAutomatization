@@ -4,6 +4,7 @@ import json
 import logging
 import os
 import socket
+import sqlite3
 import subprocess
 import sys
 import threading
@@ -13,7 +14,8 @@ from pathlib import Path
 from uuid import uuid4
 from urllib.parse import urlsplit
 
-from fastapi import FastAPI, Header, HTTPException
+from fastapi import FastAPI, Header, HTTPException, Query
+from barco.api.journal import ActionJournal, redact
 from pydantic import BaseModel, ConfigDict
 from typing import Literal
 from barco.api.recovery import RecoveryJournal
@@ -48,12 +50,31 @@ recovery = RecoveryJournal(BASE_DIR / 'automation_artifacts' / 'api_recovery.jso
 maintenance_until = 0.0
 
 
+def action_journal():
+    return ActionJournal(BASE_DIR / 'automation_artifacts' / 'action_journal.sqlite3')
+
+
+def run_logged_process(job_id, command, environment):
+    global process
+    process = subprocess.Popen(command, cwd=BASE_DIR, env=environment,
+                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                               text=True, encoding='utf-8', errors='replace', bufsize=1)
+    for line in process.stdout:
+        line = redact(line)
+        for offset in range(0, len(line), 8000):
+            action_journal().append(job_id, 'output', {'text': line[offset:offset + 8000]})
+    process.stdout.close()
+    return process.wait()
+
+
 def save_timer():
     TIMER_PATH.parent.mkdir(parents=True, exist_ok=True)
     temporary = TIMER_PATH.with_suffix(".tmp")
     temporary.write_text(json.dumps(timer_state), encoding="utf-8")
     temporary.replace(TIMER_PATH)
     logger.info("Scheduler timer: %s", timer_state)
+    if state.get('job_id'):
+        action_journal().append(state['job_id'], 'timer', dict(timer_state))
     with TIMER_PATH.with_suffix(".log").open("a", encoding="utf-8") as log:
         log.write(f"{datetime.now().astimezone().isoformat()} {json.dumps(timer_state)}\n")
 
@@ -87,6 +108,10 @@ def recover_interrupted_operation():
     if recovery.read().get('status') == 'active':
         state.update(status='interrupted', job_id=None, action=None,
                      error='Previous managed API job requires operator review; no command replayed.')
+        previous = recovery.read()
+        action_journal().append(previous['job_id'], 'state', {
+            **previous, 'status': 'interrupted', 'error': state['error'],
+        })
 
 
 def cancel_timer_locked():
@@ -110,19 +135,18 @@ def require_api_token(x_api_key: str):
 
 def run_automation(job_id: str, command: list[str], cancellation=None):
     global process
+    with state_lock:
+        original_state = dict(state)
 
     try:
         if os.getenv('BARCO_PACKAGED') == '1':
             command = [command[0], '-B', *command[1:]]
         environment = os.environ.copy()
         environment["BARCO_STATUS_PATH"] = str(STATUS_PATH)
+        environment['PYTHONIOENCODING'] = 'utf-8'
+        environment['PYTHONUNBUFFERED'] = '1'
         STATUS_PATH.parent.mkdir(parents=True, exist_ok=True)
-        process = subprocess.Popen(
-            command,
-            cwd=BASE_DIR,
-            env=environment,
-        )
-        exit_code = process.wait()
+        exit_code = run_logged_process(job_id, command, environment)
         with state_lock:
             delayed = state["action"] == "stop-and-resume-later"
         if delayed:
@@ -154,11 +178,10 @@ def run_automation(job_id: str, command: list[str], cancellation=None):
                     timer_state["status"] = "resuming"
                     state["status"] = "running"
                     save_timer()
-                process = subprocess.Popen(
+                exit_code = run_logged_process(job_id,
                     [sys.executable, *(['-B'] if os.getenv('BARCO_PACKAGED') == '1' else []), str(PLAYER_CONTROL_SCRIPT), "resume-scheduler"],
-                    cwd=BASE_DIR, env=environment,
+                    environment,
                 )
-                exit_code = process.wait()
                 with state_lock:
                     timer_state["status"] = "completed" if exit_code == 0 else "failed"
                     save_timer()
@@ -185,6 +208,13 @@ def run_automation(job_id: str, command: list[str], cancellation=None):
                     state.update(status='interrupted', error='Recovery journal could not be finalized; operator review required.')
                 else:
                     process = None
+                action_journal().append(job_id, 'state', dict(state))
+            else:
+                action_journal().append(job_id, 'state', {
+                    **original_state, 'job_id': job_id, 'status': 'cancelled',
+                    'finished_at': datetime.now().astimezone().isoformat(),
+                    'error': 'Superseded by a newer operation',
+                })
 
 
 def start_job(action: str, command: list[str]):
@@ -208,7 +238,24 @@ def start_job(action: str, command: list[str]):
             )
 
         job_id = str(uuid4())
-        recovery.begin(job_id, action)
+        try:
+            # Verify the journal before creating an active recovery marker.
+            action_journal().append(job_id, 'state', {
+                'action': action, 'status': 'running',
+                'started_at': datetime.now().astimezone().isoformat(),
+            })
+            recovery.begin(job_id, action)
+        except (OSError, sqlite3.Error):
+            message = 'Cannot write API runtime data; operation not started'
+            logger.warning('%s (job %s)', message, job_id)
+            try:
+                action_journal().append(job_id, 'state', {
+                    'action': action, 'status': 'failed', 'error': message,
+                    'started_at': datetime.now().astimezone().isoformat(),
+                })
+            except (OSError, sqlite3.Error):
+                pass
+            raise HTTPException(503, message) from None
         state.update(
             {
                 "job_id": job_id,
@@ -237,6 +284,7 @@ def start_job(action: str, command: list[str]):
         with state_lock:
             if state['job_id'] == job_id:
                 state.update(status='interrupted', error='Worker startup failed; operator review required.')
+                action_journal().append(job_id, 'state', dict(state))
         raise
     return {"status": "started", "job_id": job_id, "action": action}
 
@@ -247,6 +295,13 @@ def health():
         "status": "ok",
         "computer": os.environ.get("COMPUTERNAME", "unknown"),
     }
+
+
+@app.get('/action-journal')
+def read_action_journal(after: int = Query(0, ge=0), limit: int = Query(100, ge=1, le=200),
+                        x_api_key: str = Header(default='')):
+    require_api_token(x_api_key)
+    return action_journal().page(after, limit)
 
 
 @app.get("/monitor")

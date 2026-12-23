@@ -91,10 +91,30 @@ class Guardian:
     def owned_alive(self):
         return self.process is not None and self.process.poll() is None
 
+    def artifacts_writable(self):
+        # Use the Guardian's actual process identity and the API's data folder.
+        probe = self.directory.parent / f'.guardian-write-{uuid4().hex}.tmp'
+        target = probe.with_suffix('.check')
+        try:
+            with probe.open('x', encoding='ascii') as handle:
+                handle.write('ok')
+            probe.replace(target)
+            target.unlink()
+            return True
+        except OSError:
+            return False
+        finally:
+            for path in (probe, target):
+                try:
+                    path.unlink(missing_ok=True)
+                except OSError:
+                    pass
+
     def status(self):
+        writable = self.artifacts_writable()
         with self.lock:
             return dict(self.snapshot, protocol=1, instance=self.instance,
-                        pairing_protocol=1,
+                        pairing_protocol=1, artifacts_writable=writable,
                         managed=self.owned_alive(), api_pid=self.process.pid if self.owned_alive() else None)
 
     def pairing_offer(self, identifier, auth):
