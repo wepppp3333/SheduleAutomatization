@@ -60,8 +60,15 @@ async def remote_status(root, cinema):
                     for k in ('current','release'))
             and isinstance(candidate['manifest_sha256'], str) and re.fullmatch(r'[0-9a-f]{64}', candidate['manifest_sha256'])):
         value['update_candidate'] = None
+    rows = value.get('update_catalog')
+    allowed = {'current': r'[A-Za-z0-9][A-Za-z0-9._-]{0,99}', 'release': r'[A-Za-z0-9][A-Za-z0-9._-]{0,99}',
+               'commit': r'[0-9a-f]{40}', 'archive_sha256': r'[0-9a-f]{64}', 'manifest_sha256': r'[0-9a-f]{64}'}
+    value['update_catalog'] = [
+        row for row in rows if isinstance(row, dict) and set(row) == set(allowed)
+        and all(isinstance(row[k], str) and re.fullmatch(pattern, row[k]) for k, pattern in allowed.items())
+    ] if cinema == 'kozulka' and isinstance(rows, list) and len(rows) <= 20 else []
     return {k: value.get(k) for k in ('protocol','instance','api_reachable','api_status','api_pid',
-                                      'managed','needs_review','blocked_reason','checked_at','artifacts_writable','update_candidate')}
+                                      'managed','needs_review','blocked_reason','checked_at','artifacts_writable','update_candidate','update_catalog')}
 
 
 def database(root):
@@ -75,12 +82,18 @@ def database(root):
     return db
 
 
-async def propose(root, cinema, action, recipient, source):
+async def propose(root, cinema, action, recipient, source, release=None):
     if action not in ('start', 'restart', 'update') or (action == 'update' and (cinema != 'kozulka' or source != 'admin')):
         raise ValueError('Неизвестная команда восстановления.')
     status = await remote_status(root, cinema)
-    if action == 'update' and not status.get('update_candidate'):
-        raise ValueError('Нет подготовленного пакета обновления Козульки.')
+    if action == 'update':
+        package = (next((r for r in status['update_catalog'] if r['release'] == release), None)
+                   if release else status.get('update_candidate'))
+        if not package:
+            raise ValueError('Выбранная версия недоступна на Guardian.')
+        status['update_candidate'] = package
+    elif release is not None:
+        raise ValueError('Версия допустима только для обновления.')
     if action in ('restart', 'update') and (not status['managed'] or not status['api_reachable']
             or status['api_status'] not in ('idle','success','failed','cancelled') or status['needs_review']):
         raise ValueError('Перезапуск запрещён: API занят, не подтверждён или запущен не этим агентом.')
@@ -94,8 +107,9 @@ async def propose(root, cinema, action, recipient, source):
         db.close()
     if action == 'update':
         package = status['update_candidate']
+        download = f" SHA-256 ZIP: {package['archive_sha256']}." if 'archive_sha256' in package else ''
         return {'id': identifier, 'cinema': cinema, 'action': action, 'expires_in': 120,
-                'description': f"Обновление {package['current']} → {package['release']}. SHA-256 манифеста: {package['manifest_sha256']}."}
+                'description': f"Обновление {package['current']} → {package['release']}. SHA-256 манифеста: {package['manifest_sha256']}.{download}"}
     return {'id': identifier, 'cinema': cinema, 'action': action, 'expires_in': 120,
             'description': 'Запустить API, только если он не работает.' if action == 'start' else
             'Перезапустить только свободный API. Выполняющиеся задания и таймеры блокируют перезапуск.'}
@@ -124,8 +138,10 @@ async def confirm(root, identifier, recipient, source, confirmation=None):
             package = expected['update_candidate']
             payload.update(expected_release=package['release'], expected_current=package['current'],
                            expected_manifest=package['manifest_sha256'])
+            if package.get('archive_sha256'):
+                payload['expected_archive'] = package['archive_sha256']
         try:
-            async with httpx.AsyncClient(timeout=100 if row['action'] == 'update' else 25, trust_env=False, follow_redirects=False) as client:
+            async with httpx.AsyncClient(timeout=160 if row['action'] == 'update' else 25, trust_env=False, follow_redirects=False) as client:
                 response = await client.post(base + '/command', headers={'X-Guardian-Key': token}, json=payload)
                 response.raise_for_status()
                 value = response.json()

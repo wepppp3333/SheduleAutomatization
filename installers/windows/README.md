@@ -9,7 +9,7 @@ on the approved Kozulka pilot PC. Check the SHA-256 against the adjacent file.
 Do not disable security protection globally. If Windows blocks it, report the
 exact message before proceeding.
 
-Build: `0.1.3-pilot.1-71f3a3d05333`.
+Build: `0.1.4-pilot.1-3c06fe695b19`.
 
 From an existing Windows checkout, execute in this order:
 
@@ -42,8 +42,8 @@ installation folder. Wait for active operations and timers to finish first.
 Do not uninstall the previous release or delete runtime data. Pair with the Mac
 only if the cinema is not already registered there.
 
-Version 0.1.3-pilot.1 bootstraps the Guardian update pilot. Its optional
-candidate is 0.1.3-pilot.2 (same code; a distinct release identifier to test
+Version 0.1.4-pilot.1 bootstraps the Guardian update pilot. Its optional
+candidate is 0.1.4-pilot.2 (same code; a distinct release identifier to test
 the update path). On the existing Kozulka installation, stage the candidate
 before running the new EXE so that the restarted Guardian loads the pilot flag.
 Use the archive SHA-256 from this release as the explicit `-Sha256` argument:

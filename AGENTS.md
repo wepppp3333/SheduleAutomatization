@@ -19,6 +19,8 @@ cinema APIs over Tailscale. Never run real hardware/import operations as tests.
 - `barco/guardian/` -> independent Windows API supervisor and fixed, one-shot,
   human-confirmed Mac recovery requests; no hardware commands. Pilot setup:
   `scripts/windows/install_guardian.ps1`; see `docs/GUARDIAN.md`.
+- `barco/guardian/catalog.py` -> locally approved Kozulka versions and bounded
+  fixed-repository ZIP download, integrity verification and staging before drain.
 - `barco/guardian/update.py` -> opt-in Kozulka pilot for pre-staged approved
   packages; API drain, fenced startup and rollback. Never exercise live in tests.
 - `barco/api/recovery.py` -> managed API crash barrier; never delete active markers

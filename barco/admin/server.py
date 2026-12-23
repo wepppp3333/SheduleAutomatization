@@ -61,6 +61,7 @@ class ApplyChange(BaseModel):
 class GuardianAction(BaseModel):
     model_config = ConfigDict(extra='forbid', strict=True)
     action: Literal['start', 'restart', 'update']
+    release: str | None = None
 
 
 class GuardianConfirmation(BaseModel):
@@ -288,6 +289,8 @@ def create_app(root=PROJECT_ROOT, token=None):
     @app.post('/api/guardian/{cinema}/preview')
     async def guardian_preview(cinema: str, action: GuardianAction):
         try:
+            if action.release is not None:
+                return await guardian_control.propose(root, cinema, action.action, 0, 'admin', release=action.release)
             return await guardian_control.propose(root, cinema, action.action, 0, 'admin')
         except ValueError as error:
             raise HTTPException(409, str(error))

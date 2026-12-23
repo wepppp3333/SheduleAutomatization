@@ -8,6 +8,7 @@ type AgentStatus = {
   api_reachable: boolean;
   api_status: string;
   managed: boolean;
+  update_catalog?: { current: string; release: string }[];
   update_candidate?: { current: string; release: string } | null;
   artifacts_writable?: boolean | null;
   needs_review: boolean;
@@ -28,6 +29,7 @@ export function GuardianPanel({
   notify: Notify;
 }) {
   const [status, setStatus] = useState<AgentStatus | null>(null);
+  const [release, setRelease] = useState("");
   const [proposal, setProposal] = useState<Proposal | null>(null);
   const [busy, setBusy] = useState(false);
   const [text, setText] = useState("");
@@ -37,6 +39,7 @@ export function GuardianPanel({
     setError("");
     try {
       setStatus(await api<AgentStatus>("guardian/" + cinema.id));
+      setRelease("");
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -48,7 +51,10 @@ export function GuardianPanel({
     setError("");
     try {
       setProposal(
-        await api<Proposal>(`guardian/${cinema.id}/preview`, { action }),
+        await api<Proposal>(`guardian/${cinema.id}/preview`, {
+          action,
+          ...(action === "update" && release ? { release } : {}),
+        }),
       );
       setText("");
     } catch (e) {
@@ -168,14 +174,34 @@ export function GuardianPanel({
               Перезапустить API
             </Button>
             {cinema.id === "kozulka" && (
-              <Button
-                disabled={
-                  !idle || busy || !status?.managed || !status.update_candidate
-                }
-                onClick={() => prepare("update")}
-              >
-                Обновить
-              </Button>
+              <>
+                {!!status?.update_catalog?.length && (
+                  <select
+                    aria-label="Версия обновления"
+                    value={release}
+                    onChange={(event) => setRelease(event.target.value)}
+                    disabled={busy}
+                  >
+                    <option value="">Выберите версию</option>
+                    {status.update_catalog.map((entry) => (
+                      <option key={entry.release} value={entry.release}>
+                        {entry.release}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                <Button
+                  disabled={
+                    !idle ||
+                    busy ||
+                    !status?.managed ||
+                    (!release && !status.update_candidate)
+                  }
+                  onClick={() => prepare("update")}
+                >
+                  Обновить
+                </Button>
+              </>
             )}
           </div>
         </>

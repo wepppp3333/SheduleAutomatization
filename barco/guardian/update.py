@@ -7,13 +7,23 @@ import time
 from barco.installer.package import digest, atomic_json, verify
 
 
-def candidate(root, cfg):
+def current_version(root, cfg):
     if (os.getenv('BARCO_PACKAGED') != '1' or cfg.get('bind_host') != '100.82.240.85'
             or cfg.get('kozulka_update_pilot') is not True):
         return None
     try:
-        approved = json.loads((root / 'config/update_candidate.json').read_text(encoding='utf-8-sig'))
         current = json.loads((root / 'current.json').read_text(encoding='utf-8-sig'))['release_id']
+        return current if isinstance(current, str) and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]{0,99}', current) else None
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def candidate(root, cfg):
+    current = current_version(root, cfg)
+    if not current:
+        return None
+    try:
+        approved = json.loads((root / 'config/update_candidate.json').read_text(encoding='utf-8-sig'))
         release, sha = approved['release_id'], approved['manifest_sha256']
         if (not all(isinstance(v, str) and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]{0,99}', v)
                     for v in (release, current))

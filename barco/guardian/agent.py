@@ -22,7 +22,7 @@ from typing import Literal
 import httpx
 
 from barco.paths import PROJECT_ROOT, config_path
-from barco.guardian import update
+from barco.guardian import catalog, update
 
 logger = logging.getLogger('barco-guardian')
 
@@ -58,6 +58,7 @@ class Command(BaseModel):
     expected_release: str | None = None
     expected_current: str | None = None
     expected_manifest: str | None = None
+    expected_archive: str | None = None
     expected_instance: str
     expected_pid: int | None
 
@@ -120,6 +121,7 @@ class Guardian:
             return dict(self.snapshot, protocol=1, instance=self.instance,
                         pairing_protocol=1, artifacts_writable=writable,
                         update_candidate=update.candidate(self.root, self.cfg),
+                        update_catalog=catalog.entries(self.root, self.cfg),
                         managed=self.owned_alive(), api_pid=self.process.pid if self.owned_alive() else None)
 
     def pairing_offer(self, identifier, auth):
@@ -275,13 +277,20 @@ class Guardian:
                 if command.action == 'start':
                     result = {'status': 'already_running'} if observed['api_reachable'] else self.start_api(manual=True)
                 elif command.action == 'update':
-                    expected = current['update_candidate']
+                    expected = (next((r for r in current['update_catalog']
+                                      if r['release'] == command.expected_release), None)
+                                if command.expected_archive else current['update_candidate'])
                     if (not expected or command.expected_release != expected['release']
                             or command.expected_current != expected['current']
                             or command.expected_manifest != expected['manifest_sha256']
+                            or command.expected_archive != expected.get('archive_sha256')
                             or not observed['api_reachable']
                             or observed['api_status'] not in ('idle','success','failed','cancelled')):
                         raise ValueError('update_candidate_changed_or_api_busy')
+                    if command.expected_archive:
+                        catalog.download_and_stage(self.root, expected)
+                        if expected not in catalog.entries(self.root, self.cfg):
+                            raise ValueError('update_catalog_changed')
                     result = update.execute(self, expected)
                 else:
                     if not self.owned_alive():
