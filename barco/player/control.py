@@ -115,6 +115,10 @@ return {
 };
 """
     )
+    return validate_main_status(status)
+
+
+def validate_main_status(status):
     if (
         not isinstance(status, dict)
         or type(status.get("playerMode")) is not int
@@ -295,69 +299,68 @@ def lamp_and_dowser_off(driver):
 
 
 def fresh_main_status(driver, timeout=60):
-    """Require a successful model read, not the model's constructor defaults."""
+    """Read the same status RPC as the Barco UI, not Backbone defaults."""
     wait_for_model(driver)
     driver.set_script_timeout(timeout + 5)
     result = driver.execute_async_script("""
-const seconds = arguments[0];
 const done = arguments[arguments.length - 1];
 const model = window.g_MainStatusModel;
 let finished = false;
-let timer;
 let retry;
-let failure = 'no_background_sync';
-let attempts = 0;
-function finish(ok) {
+let reason = 'status_timeout';
+function finish(value) {
     if (finished) return;
     finished = true;
-    clearTimeout(timer);
+    clearTimeout(deadline);
     clearTimeout(retry);
-    if (model && model.off) model.off('sync', synced);
-    done(ok ? true : failure);
+    done(value);
 }
-function synced() {
-    if (window.g_MainStatusModel === model) finish(true);
-    else failure = 'model_replaced';
+const deadline = setTimeout(() => finish(reason), arguments[0] * 1000);
+function again(code) {
+    reason = code;
+    retry = setTimeout(read, 2000);
 }
-timer = setTimeout(() => finish(false), seconds * 1000);
-if (!model || typeof model.on !== 'function') {
-    failure = 'model_sync_unavailable'; finish(false); return;
-}
-model.on('sync', synced);
-// Backbone fetch is read-only. Never invoke SMS control methods to refresh state.
-function failed(_model, response) {
+function read() {
     if (finished) return;
-    const status = response && response.status;
-    failure = Number.isInteger(status) && status >= 0 && status <= 599
-        ? 'get_http_' + status : 'get_failed';
-    if (attempts < 3) retry = setTimeout(fetchStatus, 2000);
-}
-function fetchStatus() {
-    if (finished || window.g_MainStatusModel !== model) return;
-    try {
-        const raw = typeof model.url === 'function' ? model.url() : model.url;
-        if (raw && typeof model.fetch === 'function') {
-            const url = new URL(raw, window.location.href);
-            if (url.origin === window.location.origin) {
-                attempts++;
-                model.fetch({type: 'GET', success: synced, error: failed});
-            }
-        }
-    } catch (_) {
-        // A failed explicit read is not proof that the page's own poll failed.
-        failure = 'get_exception';
+    if (window.g_MainStatusModel !== model) { finish('model_replaced'); return; }
+    if (!window.SmsComm || typeof window.SmsComm.getMainStatus !== 'function') {
+        again('read_method_unavailable'); return;
     }
+    try {
+        window.SmsComm.getMainStatus({callback(raw) {
+            if (finished) return;
+            if (window.g_MainStatusModel !== model) { finish('model_replaced'); return; }
+            let response;
+            try { response = typeof raw === 'string' ? JSON.parse(raw) : raw; }
+            catch (_) { again('invalid_status_json'); return; }
+            if (!response || response.success !== true ||
+                (response.errorcode !== undefined && response.errorcode !== 0)) {
+                if (response && response.errorcode === 1) { finish('session_not_authenticated'); return; }
+                again('status_request_rejected'); return;
+            }
+            const command = response.command;
+            const status = command && command.parameters && command.parameters.mainstatus;
+            if (!command || command.name !== 'getMainStatus' || !status ||
+                !Number.isInteger(status.playerMode) || !Number.isInteger(status.playerState) ||
+                typeof status.isProjectorLampOn !== 'boolean' ||
+                typeof status.isProjectorDowserClosed !== 'boolean') {
+                again('incomplete_mainstatus'); return;
+            }
+            finish({playerMode: status.playerMode, playerState: status.playerState,
+                    lampOn: status.isProjectorLampOn, dowserClosed: status.isProjectorDowserClosed});
+        }});
+    } catch (_) { again('status_call_exception'); }
 }
-fetchStatus();
+read();
 """, timeout)
-    if result is not True:
+    if not isinstance(result, dict):
         reason = result if isinstance(result, str) and result in {
-            'no_background_sync', 'model_replaced', 'model_sync_unavailable', 'get_exception', 'get_failed',
+            'status_timeout', 'model_replaced', 'read_method_unavailable', 'invalid_status_json',
+            'session_not_authenticated', 'status_request_rejected', 'incomplete_mainstatus',
+            'status_call_exception',
         } else 'unconfirmed'
-        if isinstance(result, str) and result.startswith('get_http_') and result[9:].isascii() and result[9:].isdigit() and len(result) <= 12:
-            reason = result
         raise RuntimeError(f'Свежий ответ Barco не подтверждён ({reason}); команда переключения не отправлена на этом шаге.')
-    return main_status(driver)
+    return validate_main_status(result)
 
 
 def resume_scheduler(driver):
@@ -365,7 +368,8 @@ def resume_scheduler(driver):
     if status['playerMode'] == PLAYER_MODE_SCHEDULER:
         print('Очередь уже включена, повторное действие не требуется.')
         return status
-    status = prepare_control(driver)
+    unlock_controls_if_needed(driver)
+    status = fresh_main_status(driver)
     if status['playerMode'] == PLAYER_MODE_SCHEDULER:
         print('Очередь уже включена, повторное действие не требуется.')
         return status
@@ -373,7 +377,13 @@ def resume_scheduler(driver):
     if (status["lampOn"] or not status["dowserClosed"]
             or status["playerState"] not in (PLAYER_STATE_CLEARED, PLAYER_STATE_STOPPED)):
         raise RuntimeError(f"Состояние изменилось; включение очереди отменено: {status}")
-    enable_scheduler(driver, status)
+    send_sms_command(driver, 'changeMode', PLAYER_MODE_SCHEDULER)
+    wait_for_status(driver, lambda value: value['playerMode'] == PLAYER_MODE_SCHEDULER,
+                    'Scheduler включен')
+    status = fresh_main_status(driver)
+    if status['playerMode'] != PLAYER_MODE_SCHEDULER:
+        raise RuntimeError('Scheduler enable was not confirmed')
+    return status
 
 
 def shutdown_and_schedule(driver):

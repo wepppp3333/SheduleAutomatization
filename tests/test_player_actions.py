@@ -57,38 +57,49 @@ class PlayerTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):player.fresh_main_status(driver)
             read.assert_not_called()
 
-    def test_fresh_read_uses_model_only_after_successful_read(self):
-        driver=Mock();driver.execute_async_script.return_value=True
-        with patch.object(player,'wait_for_model'), patch.object(player,'main_status',return_value=SAFE):
-            self.assertEqual(player.fresh_main_status(driver),SAFE)
-        script=driver.execute_async_script.call_args.args[0]
-        self.assertIn("type: 'GET'",script)
-        self.assertNotIn('SmsComm.',script)
+    def test_fresh_read_validates_reply_without_cached_model(self):
+        driver = Mock()
+        driver.execute_async_script.return_value = SAFE
+        with patch.object(player, 'wait_for_model'), patch.object(player, 'main_status') as cached:
+            self.assertEqual(player.fresh_main_status(driver), SAFE)
+            cached.assert_not_called()
+            driver.execute_async_script.return_value = {'playerMode': 1}
+            with self.assertRaises(RuntimeError):
+                player.fresh_main_status(driver)
 
-    def test_failed_get_still_allows_later_background_sync(self):
+    def test_native_status_rpc_requires_complete_successful_response(self):
         import shutil
         import subprocess
         node = shutil.which('node')
         if not node:
             self.skipTest('Node is needed for the browser-script fixture')
         driver = Mock()
-        driver.execute_async_script.return_value = True
-        with patch.object(player, 'wait_for_model'), patch.object(player, 'main_status', return_value=SAFE):
+        driver.execute_async_script.return_value = SAFE
+        with patch.object(player, 'wait_for_model'):
             player.fresh_main_status(driver)
         script = driver.execute_async_script.call_args.args[0]
         fixture = """
-let listener, callback;
-const model = {
-  on(event, handler) { listener = handler; },
-  off() { listener = undefined; },
-  url: '/status',
-  fetch(options) { options.error(this, {status: 503}); }
-};
-global.window = {g_MainStatusModel: model, location: {href: 'https://fixture/', origin: 'https://fixture'}};
-(new Function(process.argv[1]))(60, value => { callback = value; });
-if (callback !== undefined) throw Error('GET failure ended the wait');
-listener();
-if (callback !== true) throw Error('Fresh background sync was not accepted');
+const VM = require('node:vm');
+const script = process.argv[1];
+const state = {playerMode: 0, playerState: 4, isProjectorLampOn: false, isProjectorDowserClosed: true};
+function check(response, expected) {
+    let output, requestCount = 0;
+    const window = {g_MainStatusModel: {}, SmsComm: {
+      getMainStatus(request) { requestCount++; request.callback(JSON.stringify(response)); }
+    }};
+    VM.runInNewContext('(function(){' + script + '})(1, done)', {
+      window, done: value => output = value,
+      setTimeout: (callback, ms) => ms === 1000 ? (check.deadline = callback) : null,
+      clearTimeout() {}
+    });
+    if (output === undefined) check.deadline();
+    if (requestCount !== 1 || (expected === true ? output.playerMode !== 0 : output !== expected)) {
+      throw Error('Unexpected outcome: ' + JSON.stringify(output));
+    }
+}
+check({success:true, command:{name:'getMainStatus',parameters:{mainstatus:state}}}, true);
+check({success:true, command:{name:'getMainStatus',parameters:{mainstatus:{playerMode:1}}}}, 'incomplete_mainstatus');
+check({success:false,errorcode:1}, 'session_not_authenticated');
 """
         subprocess.run([node, '-e', fixture, script], check=True, timeout=5)
 
@@ -143,8 +154,8 @@ if (callback !== true) throw Error('Fresh background sync was not accepted');
 
     def test_state_5_does_not_allow_guarded_timer_resume(self):
         with patch.object(player, 'fresh_main_status', return_value=dict(SAFE, playerState=5)), \
-             patch.object(player, 'prepare_control', return_value=dict(SAFE, playerState=5)), \
-             patch.object(player, 'enable_scheduler') as enable:
+             patch.object(player, 'unlock_controls_if_needed'), \
+             patch.object(player, 'send_sms_command') as enable:
             with self.assertRaises(RuntimeError):
                 player.resume_scheduler('driver')
             enable.assert_not_called()
@@ -192,8 +203,8 @@ if (callback !== true) throw Error('Fresh background sync was not accepted');
 
     def test_resume_rejected_after_manual_restart(self):
         with patch.object(player, 'fresh_main_status', return_value=dict(SAFE, lampOn=True)), \
-             patch.object(player, 'prepare_control', return_value=dict(SAFE, lampOn=True)), \
-             patch.object(player, 'enable_scheduler') as enable:
+             patch.object(player, 'unlock_controls_if_needed'), \
+             patch.object(player, 'send_sms_command') as enable:
             with self.assertRaises(RuntimeError):
                 player.resume_scheduler('driver')
             enable.assert_not_called()
@@ -201,15 +212,15 @@ if (callback !== true) throw Error('Fresh background sync was not accepted');
     def test_timer_resume_already_enabled_never_unlocks_or_sends_commands(self):
         state=dict(SAFE,playerMode=1,playerState=1,dowserClosed=False)
         with patch.object(player,'fresh_main_status',return_value=state), \
-             patch.object(player,'prepare_control') as prepare, \
+             patch.object(player,'unlock_controls_if_needed') as prepare, \
              patch.object(player,'send_sms_command') as send:
             self.assertEqual(player.resume_scheduler('driver'),state)
             prepare.assert_not_called();send.assert_not_called()
 
     def test_timer_resume_rechecks_mode_after_preparation(self):
         state=dict(SAFE,playerMode=1,lampOn=True,dowserClosed=False)
-        with patch.object(player,'fresh_main_status',return_value=SAFE), \
-             patch.object(player,'prepare_control',return_value=state), \
+        with patch.object(player,'fresh_main_status',side_effect=[SAFE, state]), \
+             patch.object(player,'unlock_controls_if_needed'), \
              patch.object(player,'send_sms_command') as send:
             self.assertEqual(player.resume_scheduler('driver'),state)
             send.assert_not_called()
