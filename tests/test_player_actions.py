@@ -65,6 +65,33 @@ class PlayerTests(unittest.TestCase):
         self.assertIn("type: 'GET'",script)
         self.assertNotIn('SmsComm.',script)
 
+    def test_failed_get_still_allows_later_background_sync(self):
+        import shutil
+        import subprocess
+        node = shutil.which('node')
+        if not node:
+            self.skipTest('Node is needed for the browser-script fixture')
+        driver = Mock()
+        driver.execute_async_script.return_value = True
+        with patch.object(player, 'wait_for_model'), patch.object(player, 'main_status', return_value=SAFE):
+            player.fresh_main_status(driver)
+        script = driver.execute_async_script.call_args.args[0]
+        fixture = """
+let listener, callback;
+const model = {
+  on(event, handler) { listener = handler; },
+  off() { listener = undefined; },
+  url: '/status',
+  fetch(options) { options.error(this, {status: 503}); }
+};
+global.window = {g_MainStatusModel: model, location: {href: 'https://fixture/', origin: 'https://fixture'}};
+(new Function(process.argv[1]))(60, value => { callback = value; });
+if (callback !== undefined) throw Error('GET failure ended the wait');
+listener();
+if (callback !== true) throw Error('Fresh background sync was not accepted');
+"""
+        subprocess.run([node, '-e', fixture, script], check=True, timeout=5)
+
     def test_unknown_status_fails_closed(self):
         for status in (None, {}, dict(SAFE, lampOn=None), dict(SAFE, playerMode=99),
                        dict(SAFE, playerState=6), dict(SAFE, playerState=-1),

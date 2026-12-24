@@ -304,30 +304,59 @@ const done = arguments[arguments.length - 1];
 const model = window.g_MainStatusModel;
 let finished = false;
 let timer;
+let retry;
+let failure = 'no_background_sync';
+let attempts = 0;
 function finish(ok) {
     if (finished) return;
     finished = true;
     clearTimeout(timer);
+    clearTimeout(retry);
     if (model && model.off) model.off('sync', synced);
-    done(ok);
+    done(ok ? true : failure);
 }
-function synced() { finish(true); }
+function synced() {
+    if (window.g_MainStatusModel === model) finish(true);
+    else failure = 'model_replaced';
+}
 timer = setTimeout(() => finish(false), seconds * 1000);
-if (!model || typeof model.on !== 'function') { finish(false); return; }
+if (!model || typeof model.on !== 'function') {
+    failure = 'model_sync_unavailable'; finish(false); return;
+}
 model.on('sync', synced);
 // Backbone fetch is read-only. Never invoke SMS control methods to refresh state.
-try {
-    const raw = typeof model.url === 'function' ? model.url() : model.url;
-    if (raw && typeof model.fetch === 'function') {
-        const url = new URL(raw, window.location.href);
-        if (url.origin === window.location.origin) {
-            model.fetch({type: 'GET', success: () => finish(true), error: () => finish(false)});
+function failed(_model, response) {
+    if (finished) return;
+    const status = response && response.status;
+    failure = Number.isInteger(status) && status >= 0 && status <= 599
+        ? 'get_http_' + status : 'get_failed';
+    if (attempts < 3) retry = setTimeout(fetchStatus, 2000);
+}
+function fetchStatus() {
+    if (finished || window.g_MainStatusModel !== model) return;
+    try {
+        const raw = typeof model.url === 'function' ? model.url() : model.url;
+        if (raw && typeof model.fetch === 'function') {
+            const url = new URL(raw, window.location.href);
+            if (url.origin === window.location.origin) {
+                attempts++;
+                model.fetch({type: 'GET', success: synced, error: failed});
+            }
         }
+    } catch (_) {
+        // A failed explicit read is not proof that the page's own poll failed.
+        failure = 'get_exception';
     }
-} catch (_) { finish(false); }
+}
+fetchStatus();
 """, timeout)
     if result is not True:
-        raise RuntimeError('Свежий ответ Barco не подтверждён; очередь не изменялась. Начальные значения модели не используются.')
+        reason = result if isinstance(result, str) and result in {
+            'no_background_sync', 'model_replaced', 'model_sync_unavailable', 'get_exception', 'get_failed',
+        } else 'unconfirmed'
+        if isinstance(result, str) and result.startswith('get_http_') and result[9:].isascii() and result[9:].isdigit() and len(result) <= 12:
+            reason = result
+        raise RuntimeError(f'Свежий ответ Barco не подтверждён ({reason}); команда переключения не отправлена на этом шаге.')
     return main_status(driver)
 
 
