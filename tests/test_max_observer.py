@@ -187,6 +187,17 @@ class StoreTests(unittest.TestCase):
 
 
 class NovospasskoyeRuleTests(unittest.TestCase):
+    def test_enable_abbreviation_with_optional_dispatch_stamp(self):
+        for text in ('Илья добрый день вкл 12.00', 'Илья добрый день вкл 12.00 10 24 отправка', 'Вкл. в 12:00'):
+            self.assertEqual(classify(text, 'novospasskoye').mentioned_time, '12:00')
+            self.assertEqual(classify(text, 'novospasskoye').kind, 'queue_on')
+        self.assertEqual(classify('Илья вкл', 'novospasskoye').kind, 'queue_on')
+        self.assertEqual(classify('Илья выкл', 'novospasskoye').kind, 'stop_off')
+        self.assertEqual(classify('Илья вкл17.35', 'novospasskoye').mentioned_time, '17:35')
+        for text in ('Не вкл 12.00', 'Выкл?', 'Вкл 12.00?', 'Вкл 12.00 10 24',
+                     'Вкл 12.00 99 24 отправка', 'Завтра вкл 12.00'):
+            self.assertEqual(classify(text, 'novospasskoye').kind, 'review')
+
     def test_enable_variants_choose_immediate_queue_only(self):
         for text in ('Здравствуйте, включите пожалуйста в 17:05',
                      'Илья включите пожалуйста в 17-05',

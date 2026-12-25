@@ -61,7 +61,7 @@ def classify(text, profile='lukoyanov'):
 
 
 def classify_novospasskoye(value):
-    related = re.search(r'\b(?:включ(?:и(?:те)?|ай(?:те)?)|выключ\w*|никого|зрител\w*|людей)\b', value)
+    related = re.search(r'\b(?:вкл(?=\d)|(?:вкл|выкл|включ(?:и(?:те)?|ай(?:те)?)|выключ\w*|никого|зрител\w*|людей)\b)', value)
     if not related:
         return None
     # Keep separators inside clock values, but allow punctuation between command words.
@@ -80,13 +80,15 @@ def classify_novospasskoye(value):
     for pattern in (
         r'включи(?:те)?(?:\s+пожалуйста)?(?:\s+(?:(?:в|на)\s+)?' + clock + r')?',
         r'(?:(?:в|на)\s+)?' + clock + r'\s+включи(?:те)?(?:\s+пожалуйста)?',
+        r'вкл(?:\s*(?:(?:в|на)\s+)?' + clock
+        + r'(?:\s+(?:[01]?\d|2[0-3])\s+[0-5]\d\s+отправка)?)?',
     ):
         match = re.fullmatch(pattern, value)
         if match:
             mentioned = (f'{int(match["hour"]):02d}:{int(match["minute"] or 0):02d}'
                          if match['hour'] else None)
             return Decision('queue_on', mentioned)
-    stop = r'(?:выключай(?:те)?|выключаю|выключила|выключили)'
+    stop = r'(?:выкл|выключай(?:те)?|выключаю|выключила|выключили)'
     reason = r'(?:зрителей нет|зрители не пришли|что[- ]то не пришли\s+а билеты куплены)'
     if re.fullmatch(r'(?:все\s+)?' + stop + r'(?:\s+и\s+выключаю)?(?:\s+' + reason + r')?', value):
         return Decision('stop_off')
